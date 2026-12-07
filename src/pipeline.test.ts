@@ -58,6 +58,54 @@ describe('buildSyncedParts chunking', () => {
     expect(result.chunks.join('')).toBe(body);
   });
 
+  it('never emits empty or whitespace-only chunks when separators fall on boundaries', async () => {
+    const cases = [
+      { content: `${'a'.repeat(2_000)}\n`, expected: ['a'.repeat(2_000)] },
+      { content: `${'a'.repeat(1_999)}\n\n`, expected: ['a'.repeat(1_999)] },
+      {
+        content: `\n\n${'a'.repeat(3_000)}`,
+        expected: ['a'.repeat(2_000), 'a'.repeat(1_000)],
+      },
+    ];
+
+    for (const { content, expected } of cases) {
+      const result = await buildSyncedParts({
+        content,
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'en',
+      });
+
+      expect(result.chunks).toEqual(expected);
+      expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
+      expect(result.chunks.every((chunk) => chunk.length <= 2_000)).toBe(true);
+      expect(result.chunks.join('').replace(/\s/g, '')).toBe(content.replace(/\s/g, ''));
+    }
+  });
+
+  it('does not append an empty chunk when a decorated body ends with a separator', async () => {
+    const replyPrefix = '<@111> [> quoted](https://discord.com/channels/999/222/333)\n';
+    const linkLine = `[.](${ATTACHMENT})`;
+    const firstLimit = 2_000 - replyPrefix.length - (`\n${linkLine}`).length;
+    const content = `${'b'.repeat(firstLimit)}\n`;
+
+    const result = await buildSyncedParts({
+      content,
+      attachments: [{ url: ATTACHMENT }],
+      stickers: [],
+      replyPrefix,
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toHaveLength(1);
+    expect(result.chunks[0]).toBe(`${replyPrefix}${'b'.repeat(firstLimit)}\n${linkLine}`);
+    expect(result.chunks[0]!.length).toBe(2_000);
+    expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
+  });
+
   it('moves a paragraph that only fails the reduced first-chunk budget instead of cutting it', async () => {
     const body = 'w'.repeat(1_950);
     const replyPrefix = '<@111> [> quoted](https://discord.com/channels/999/222/333)\n';
@@ -201,25 +249,32 @@ describe('truncateSnippet', () => {
     expect(truncateSnippet('short quote')).toBe('short quote');
   });
 
-  it('truncates to max code units and appends an ellipsis', () => {
-    const result = truncateSnippet('a'.repeat(300), 280);
-    expect(result).toBe(`${'a'.repeat(280)}…`);
+  it('truncates to the expected first max characters and appends an ellipsis', () => {
+    const content = '0123456789'.repeat(30);
+    const result = truncateSnippet(content, 25);
+
+    expect(result).toBe(`${content.slice(0, 25)}…`);
   });
 
-  it('never cuts through a protected token', () => {
+  it('stops before a protected token that does not fit, keeping only the exact prefix', () => {
     const content = `${'a'.repeat(275)} \`keep me whole\``;
     const result = truncateSnippet(content, 280);
 
-    expect(result.endsWith('…')).toBe(true);
+    expect(result).toBe(`${'a'.repeat(275)}…`);
     expect(result).not.toContain('`');
-    expect(result.length).toBeLessThanOrEqual(281);
   });
 
-  it('keeps whole spoilers when they fit', () => {
+  it('stops before a token that starts at the character limit boundary', () => {
+    const content = `${'a'.repeat(279)}\`x\``;
+    const result = truncateSnippet(content, 280);
+
+    expect(result).toBe(`${'a'.repeat(279)}…`);
+    expect(result).not.toContain('`');
+  });
+
+  it('keeps whole spoilers when they fit and truncates the following text exactly', () => {
     const result = truncateSnippet(`||hi|| ${'a'.repeat(300)}`, 250);
 
-    expect(result.startsWith('||hi||')).toBe(true);
-    expect(result.endsWith('…')).toBe(true);
-    expect(result.length).toBeLessThanOrEqual(251);
+    expect(result).toBe(`||hi|| ${'a'.repeat(243)}…`);
   });
 });

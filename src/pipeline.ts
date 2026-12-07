@@ -51,7 +51,7 @@ function hardSplit(text: string, limit: number): string[] {
  * and only hard-cut when a single line has no break inside the limit.
  */
 function chunkBody(body: string, firstLimit: number, restLimit: number): string[] {
-  if (body === '') return [''];
+  if (body === '') return [];
 
   const chunks: string[] = [];
   let remaining = body;
@@ -80,13 +80,24 @@ function chunkBody(body: string, firstLimit: number, restLimit: number): string[
       separatorLength = 0;
     }
 
-    chunks.push(remaining.slice(0, cut));
+    const piece = remaining.slice(0, cut);
     remaining = remaining.slice(cut + separatorLength);
-    limit = restLimit;
+
+    // Whitespace-only pieces are separators, not content; never emit them.
+    // Keep the first-chunk limit until a real chunk is actually emitted.
+    if (piece.trim() !== '') {
+      chunks.push(piece);
+      limit = restLimit;
+    }
   }
 
-  chunks.push(remaining);
+  if (remaining.trim() !== '') chunks.push(remaining);
   return chunks;
+}
+
+/** Discord rejects empty content, so blank chunks must never be returned. */
+function nonEmptyChunks(chunks: readonly string[]): string[] {
+  return chunks.filter((chunk) => chunk.trim() !== '');
 }
 
 async function translateParts(
@@ -131,7 +142,7 @@ export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedP
   const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
 
   if (replyPrefix.length + body.length + suffix.length <= MAX_CHUNK_LENGTH) {
-    return { chunks: [replyPrefix + body + suffix] };
+    return { chunks: nonEmptyChunks([replyPrefix + body + suffix]) };
   }
 
   // Pathological decorations cannot share a chunk with the body. Keep output
@@ -140,15 +151,15 @@ export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedP
     const chunks = [...hardSplit(replyPrefix, MAX_CHUNK_LENGTH)];
     if (body !== '') chunks.push(...chunkBody(body, MAX_CHUNK_LENGTH, MAX_CHUNK_LENGTH));
     if (suffix !== '') chunks.push(...hardSplit(suffix, MAX_CHUNK_LENGTH));
-    return { chunks };
+    return { chunks: nonEmptyChunks(chunks) };
   }
 
   const firstLimit = MAX_CHUNK_LENGTH - replyPrefix.length - suffix.length;
   const bodyChunks = chunkBody(body, firstLimit, MAX_CHUNK_LENGTH);
-  const firstBody = bodyChunks[0];
+  const firstBody = bodyChunks[0] ?? '';
   const firstSuffix = linkList === '' ? '' : (firstBody === '' ? linkList : `\n${linkList}`);
   return {
-    chunks: [replyPrefix + firstBody + firstSuffix, ...bodyChunks.slice(1)],
+    chunks: nonEmptyChunks([replyPrefix + firstBody + firstSuffix, ...bodyChunks.slice(1)]),
   };
 }
 
