@@ -1,5 +1,5 @@
 import { Client, Events, GatewayIntentBits } from 'discord.js';
-import { COMMANDS } from './commands.js';
+import { COMMANDS, handleInteraction } from './commands.js';
 import { config } from './config.js';
 import { registerEventHandlers } from './events.js';
 
@@ -12,6 +12,12 @@ const client = new Client({
 });
 
 registerEventHandlers(client);
+
+client.on(Events.InteractionCreate, (interaction) => {
+  void handleInteraction(interaction).catch((error: unknown) =>
+    console.error('interactionCreate handler failed:', error),
+  );
+});
 
 client.once(Events.ClientReady, async (readyClient) => {
   try {
