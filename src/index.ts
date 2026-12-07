@@ -1,6 +1,7 @@
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { COMMANDS } from './commands.js';
 import { config } from './config.js';
+import { registerEventHandlers } from './events.js';
 
 const client = new Client({
   intents: [
@@ -9,6 +10,8 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
   ],
 });
+
+registerEventHandlers(client);
 
 client.once(Events.ClientReady, async (readyClient) => {
   try {

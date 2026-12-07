@@ -137,6 +137,43 @@ describe('buildSyncedParts chunking', () => {
     ]);
     expect(result.chunks).toEqual(['Bonjour `code` le monde ||secret||']);
   });
+
+  it('translates the reply snippet per target in the same batch, before the body', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          { translations: [{ text: 'Bonjour' }] },
+          { translations: [{ text: 'le monde' }] },
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    const result = await buildSyncedParts({
+      content: 'World',
+      attachments: [],
+      stickers: [],
+      reply: {
+        guildId: '999',
+        authorId: '111',
+        channelId: '222',
+        messageId: '333',
+        snippet: 'Hello',
+      },
+      from: 'en',
+      to: 'fr',
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual([
+      { Text: 'Hello' },
+      { Text: 'World' },
+    ]);
+    expect(result.chunks).toEqual([
+      '<@111> [> Bonjour](https://discord.com/channels/999/222/333)\nle monde',
+    ]);
+  });
 });
 
 describe('buildReplyPrefix', () => {

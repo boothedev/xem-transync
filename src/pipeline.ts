@@ -5,11 +5,22 @@ const MAX_CHUNK_LENGTH = 2_000;
 const DEFAULT_SNIPPET_LENGTH = 280;
 const STICKER_CDN = 'https://cdn.discordapp.com/stickers';
 
+export interface ReplyQuoteInput {
+  guildId: string | number;
+  authorId: string | number;
+  channelId: string | number;
+  messageId: string | number;
+  snippet: string;
+}
+
 export interface SyncedPartsInput {
   content: string;
   attachments: ReadonlyArray<{ url: string }>;
   stickers: ReadonlyArray<{ id: string }>;
-  replyPrefix: string;
+  /** Pre-built preamble; ignored when `reply` is present. */
+  replyPrefix?: string;
+  /** Reply quote to translate for this target and render as the preamble. */
+  reply?: ReplyQuoteInput;
   from: string;
   to: string;
 }
@@ -78,16 +89,31 @@ function chunkBody(body: string, firstLimit: number, restLimit: number): string[
   return chunks;
 }
 
-async function translateContent(content: string, from: string, to: string): Promise<string> {
-  if (content === '') return '';
-
-  const segments = tokenize(content);
+async function translateParts(
+  input: SyncedPartsInput,
+): Promise<{ body: string; replyPrefix: string }> {
+  const segments = input.content === '' ? [] : tokenize(input.content);
   const translatable = segments
     .filter((segment: Segment) => segment.type !== 'token')
     .map((segment) => segment.value);
 
-  const translated = await translateSegments(translatable, from, to);
-  return reassemble(segments, translated);
+  const snippet = input.reply?.snippet;
+  const translated = await translateSegments(
+    snippet === undefined ? translatable : [snippet, ...translatable],
+    input.from,
+    input.to,
+  );
+
+  const bodyTranslations = snippet === undefined ? translated : translated.slice(1);
+  const body = segments.length === 0 ? '' : reassemble(segments, bodyTranslations);
+
+  const translatedSnippet = snippet === undefined ? undefined : (translated[0] ?? '');
+  const replyPrefix =
+    input.reply !== undefined && translatedSnippet !== undefined
+      ? buildReplyPrefix({ ...input.reply, snippet: translatedSnippet })
+      : (input.replyPrefix ?? '');
+
+  return { body, replyPrefix };
 }
 
 /**
@@ -95,7 +121,7 @@ async function translateContent(content: string, from: string, to: string): Prom
  * one target channel. Pure apart from the Azure call; `from === to` skips it.
  */
 export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedParts> {
-  const body = await translateContent(input.content, input.from, input.to);
+  const { body, replyPrefix } = await translateParts(input);
 
   const linkLines = [
     ...input.attachments.map((attachment) => `[.](${attachment.url})`),
@@ -103,7 +129,6 @@ export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedP
   ];
   const linkList = linkLines.join('\n');
   const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
-  const { replyPrefix } = input;
 
   if (replyPrefix.length + body.length + suffix.length <= MAX_CHUNK_LENGTH) {
     return { chunks: [replyPrefix + body + suffix] };
