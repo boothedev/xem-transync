@@ -99,6 +99,7 @@ export async function ensureWebhook(guild: Guild, channelId: string): Promise<We
 async function withWebhookRetry<T>(
   channelId: string,
   action: (client: WebhookClient) => Promise<T>,
+  guild?: Guild,
 ): Promise<T> {
   const entry = storedEntry(channelId);
   try {
@@ -107,9 +108,10 @@ async function withWebhookRetry<T>(
     if (!isUnknownWebhookError(error)) throw error;
 
     forgetWebhook(channelId);
-    if (entry.guild === undefined) throw error;
+    const refreshGuild = entry.guild ?? guild;
+    if (refreshGuild === undefined) throw error;
 
-    const client = await ensureWebhook(entry.guild, channelId);
+    const client = await ensureWebhook(refreshGuild, channelId);
     return action(client);
   }
 }
@@ -148,15 +150,26 @@ export async function editCopy(
   channelId: string,
   targetMessageId: string,
   content: string,
+  guild?: Guild,
 ): Promise<void> {
-  await withWebhookRetry(channelId, (client) =>
-    client.editMessage(targetMessageId, { content }),
+  await withWebhookRetry(
+    channelId,
+    (client) => client.editMessage(targetMessageId, { content }),
+    guild,
   );
 }
 
 /** Deletes one delivered chunk, refreshing an unknown/deleted webhook once. */
-export async function deleteCopy(channelId: string, targetMessageId: string): Promise<void> {
-  await withWebhookRetry(channelId, (client) => client.deleteMessage(targetMessageId));
+export async function deleteCopy(
+  channelId: string,
+  targetMessageId: string,
+  guild?: Guild,
+): Promise<void> {
+  await withWebhookRetry(
+    channelId,
+    (client) => client.deleteMessage(targetMessageId),
+    guild,
+  );
 }
 
 /**

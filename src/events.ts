@@ -3,6 +3,7 @@ import {
   MessageType,
   type Client,
   type DMChannel,
+  type Guild,
   type Message,
   type NonThreadGuildBasedChannel,
   type PartialMessage,
@@ -268,10 +269,17 @@ async function updateTarget(
   }
 }
 
-async function deleteSourceCopies(messageId: string): Promise<void> {
+function guildForMessage(message: Message | PartialMessage): Guild | undefined {
+  return (
+    message.guild ??
+    (message.guildId === null ? undefined : message.client.guilds.cache.get(message.guildId))
+  );
+}
+
+async function deleteSourceCopies(messageId: string, guild?: Guild): Promise<void> {
   for (const row of getCopiesBySourceMessage(messageId)) {
     try {
-      await deleteWebhookCopy(row.target_channel_id, row.target_message_id);
+      await deleteWebhookCopy(row.target_channel_id, row.target_message_id, guild);
     } catch (error) {
       if (!isUnknownWebhookError(error)) {
         console.error(`Failed to delete copy ${row.target_message_id}:`, error);
@@ -284,7 +292,7 @@ async function deleteSourceCopies(messageId: string): Promise<void> {
 export async function handleMessageDelete(message: Message | PartialMessage): Promise<void> {
   const sourceCopies = getCopiesBySourceMessage(message.id);
   if (sourceCopies.length > 0) {
-    await deleteSourceCopies(message.id);
+    await deleteSourceCopies(message.id, guildForMessage(message));
     return;
   }
 
@@ -298,7 +306,7 @@ export async function handleMessageDeleteBulk(
   for (const message of messages.values()) {
     const sourceCopies = getCopiesBySourceMessage(message.id);
     if (sourceCopies.length > 0) {
-      await deleteSourceCopies(message.id);
+      await deleteSourceCopies(message.id, guildForMessage(message));
     } else {
       deleteCopiesByTargetMessage(message.id);
     }
