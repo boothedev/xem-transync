@@ -1,6 +1,8 @@
-# xem
+# Xem Transync
 
-Discord translation & channel-sync bot. A message posted in any bound channel is translated into each sibling channel's language and reposted there via webhook under the original author's display name and avatar.
+Repository: https://github.com/boothedev/xem-transync
+
+Discord translation & channel-sync bot. A message posted in any bound channel is translated into each sibling channel's language and reposted there via webhook under the original author's display name and avatar. Xem Transync keeps translated conversations in sync across Discord channels.
 
 ## Requirements
 
@@ -11,8 +13,8 @@ Discord translation & channel-sync bot. A message posted in any bound channel is
 ## Setup
 
 ```bash
-git clone <repo-url> xem
-cd xem
+git clone https://github.com/boothedev/xem-transync.git
+cd xem-transync
 npm install      # or: npm ci  (reproducible, once package-lock.json exists)
 cp .env.example .env
 ```
