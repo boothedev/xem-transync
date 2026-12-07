@@ -1,7 +1,7 @@
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
-import { COMMANDS, handleInteraction } from './commands.js';
+import { COMMANDS, handleInteraction } from './discord/commands.js';
 import { config } from './config.js';
-import { registerEventHandlers } from './events.js';
+import { registerEventHandlers } from './discord/events.js';
 
 const client = new Client({
   intents: [

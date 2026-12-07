@@ -1,5 +1,5 @@
 import { attachmentLinks, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
-import { translateSegments } from './translate/azure.js';
+import { translateSegments } from '../translate/azure.js';
 import { reassembleWithRenderer, tokenize, type Segment } from './tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;

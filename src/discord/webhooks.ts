@@ -5,7 +5,7 @@ import {
   type TextChannel,
   type Webhook,
 } from 'discord.js';
-import { deleteWebhook, getWebhook, upsertWebhook } from './db.js';
+import { deleteWebhook, getWebhook, upsertWebhook } from '../db/index.js';
 
 export const WEBHOOK_NAME = 'Xem Translator';
 

@@ -21,8 +21,8 @@ import {
   renameGroup,
   upsertChannel,
   type Group,
-} from './db.js';
-import { languages } from './languages.js';
+} from '../db/index.js';
+import { languages } from '../translate/languages.js';
 import { deleteChannelWebhook } from './webhooks.js';
 
 const syncCommand = new SlashCommandBuilder()

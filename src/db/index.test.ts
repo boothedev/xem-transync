@@ -15,7 +15,7 @@ import {
   insertWebhook,
   renameGroup,
   type NewCopy,
-} from './db.js';
+} from './index.js';
 
 beforeEach(() => {
   db.exec('DELETE FROM copies; DELETE FROM webhooks; DELETE FROM channels; DELETE FROM groups;');

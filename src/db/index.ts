@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import { config } from './config.js';
+import { config } from '../config.js';
 
 export interface Group {
   id: number;

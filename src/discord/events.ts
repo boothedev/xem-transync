@@ -25,9 +25,9 @@ import {
   insertCopy,
   type Channel,
   type Copy,
-} from './db.js';
-import { buildSyncedParts, type SyncedPartsInput } from './pipeline.js';
-import { resolveSnippet, type SnippetLookups } from './render.js';
+} from '../db/index.js';
+import { buildSyncedParts, type SyncedPartsInput } from '../sync/pipeline.js';
+import { resolveSnippet, type SnippetLookups } from '../sync/render.js';
 import {
   deleteChannelWebhook,
   deleteCopy as deleteWebhookCopy,

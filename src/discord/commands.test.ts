@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, groupChoices } from './commands.js';
-import type { Group } from './db.js';
+import type { Group } from '../db/index.js';
 
 interface CommandOption {
   name: string;
