@@ -240,12 +240,21 @@ async function updateTarget(
   const shared = Math.min(rows.length, parts.chunks.length);
   for (let index = 0; index < shared; index += 1) {
     const row = rows[index]!;
-    await editCopy(targetChannelId, row.target_message_id, parts.chunks[index]!);
+    await editCopy(
+      targetChannelId,
+      row.target_message_id,
+      parts.chunks[index]!,
+      message.guild ?? undefined,
+    );
   }
 
   for (const row of rows.slice(shared)) {
     try {
-      await deleteWebhookCopy(targetChannelId, row.target_message_id);
+      await deleteWebhookCopy(
+        targetChannelId,
+        row.target_message_id,
+        message.guild ?? undefined,
+      );
     } catch (error) {
       if (!isUnknownWebhookError(error)) {
         console.error(`Failed to delete surplus copy ${row.target_message_id}:`, error);

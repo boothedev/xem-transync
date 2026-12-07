@@ -85,6 +85,8 @@ const syncCommand = new SlashCommandBuilder()
 
 export const COMMANDS: ApplicationCommandDataResolvable[] = [syncCommand.toJSON()];
 
+const MAX_EMBED_FIELDS = 25;
+
 const canonicalLanguages = new Map(
   [...languages.keys()].map((code) => [code.toLowerCase(), code]),
 );
@@ -219,7 +221,10 @@ async function handleList(interaction: ChatInputCommandInteraction<'cached'>): P
   await interaction.deferReply({ ephemeral: true });
 
   const embed = new EmbedBuilder().setTitle('Sync groups').setColor(0x5865f2);
-  for (const group of groups) {
+  const shownGroups =
+    groups.length > MAX_EMBED_FIELDS ? groups.slice(0, MAX_EMBED_FIELDS - 1) : groups;
+
+  for (const group of shownGroups) {
     const channels = getGroupChannels(group.id);
     const lines: string[] = [];
 
@@ -235,6 +240,13 @@ async function handleList(interaction: ChatInputCommandInteraction<'cached'>): P
     embed.addFields({
       name: group.name,
       value: lines.length === 0 ? 'No channels.' : lines.join('\n').slice(0, 1_024),
+    });
+  }
+
+  if (groups.length > shownGroups.length) {
+    embed.addFields({
+      name: '…',
+      value: `…and ${groups.length - shownGroups.length} more groups`,
     });
   }
 

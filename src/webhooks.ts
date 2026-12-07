@@ -84,7 +84,8 @@ export async function ensureWebhook(guild: Guild, channelId: string): Promise<We
   const webhookChannel = channel as unknown as WebhookCapableChannel;
   const existing = await webhookChannel.fetchWebhooks();
   const reusable = existing.find(
-    (webhook: Webhook) => webhook.applicationId === guild.client.user.id,
+    (webhook: Webhook) =>
+      webhook.applicationId === guild.client.user.id && Boolean(webhook.token),
   );
   const webhook = reusable ?? (await webhookChannel.createWebhook({ name: WEBHOOK_NAME }));
 
