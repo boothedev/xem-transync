@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  countGroupChannels,
+  db,
+  deleteCopiesInvolvingChannels,
+  deleteGroup,
+  getChannel,
+  getCopiesBySourceMessage,
+  getGroupChannels,
+  getWebhook,
+  insertChannel,
+  insertCopy,
+  insertGroup,
+  insertWebhook,
+  type NewCopy,
+} from './db.js';
+
+beforeEach(() => {
+  db.exec('DELETE FROM copies; DELETE FROM webhooks; DELETE FROM channels; DELETE FROM groups;');
+});
+
+describe('db writes and reads', () => {
+  it('stores groups, channels, webhooks and copies', () => {
+    const group = insertGroup('guild-1', 'group1');
+    const channel = insertChannel('guild-1', 'chan-en', group.id, 'en');
+    insertChannel('guild-1', 'chan-fr', group.id, 'fr');
+    const webhook = insertWebhook('chan-en', 'wh-1', 'token-1');
+
+    expect(group).toMatchObject({ guild_id: 'guild-1', name: 'group1' });
+    expect(channel).toEqual({
+      guild_id: 'guild-1',
+      channel_id: 'chan-en',
+      group_id: group.id,
+      lang: 'en',
+    });
+    expect(webhook).toEqual({
+      channel_id: 'chan-en',
+      webhook_id: 'wh-1',
+      webhook_token: 'token-1',
+    });
+    expect(getChannel('chan-en')?.lang).toBe('en');
+    expect(getWebhook('chan-en')?.webhook_id).toBe('wh-1');
+    expect(getGroupChannels(group.id).map((c) => c.channel_id)).toEqual([
+      'chan-en',
+      'chan-fr',
+    ]);
+
+    const copy: NewCopy = {
+      source_message_id: 'm1',
+      source_channel_id: 'chan-en',
+      source_author_id: 'author-1',
+      target_channel_id: 'chan-fr',
+      target_message_id: 'copy-1',
+    };
+    insertCopy(copy);
+    insertCopy({ ...copy, target_message_id: 'copy-2' });
+
+    expect(
+      getCopiesBySourceMessage('m1').map((row) => row.target_message_id),
+    ).toEqual(['copy-1', 'copy-2']);
+  });
+
+  it('cascades channel deletion when a group is removed', () => {
+    const group = insertGroup('guild-1', 'group1');
+    insertChannel('guild-1', 'chan-en', group.id, 'en');
+    insertChannel('guild-1', 'chan-fr', group.id, 'fr');
+    expect(countGroupChannels(group.id)).toBe(2);
+
+    expect(deleteGroup(group.id)).toBe(1);
+
+    expect(getChannel('chan-en')).toBeUndefined();
+    expect(getChannel('chan-fr')).toBeUndefined();
+    expect(countGroupChannels(group.id)).toBe(0);
+  });
+
+  it('enforces UNIQUE(source_message_id, target_channel_id, target_message_id)', () => {
+    const copy: NewCopy = {
+      source_message_id: 'm1',
+      source_channel_id: 'chan-en',
+      source_author_id: 'author-1',
+      target_channel_id: 'chan-fr',
+      target_message_id: 'copy-1',
+    };
+    insertCopy(copy);
+    expect(() => insertCopy(copy)).toThrow(/UNIQUE/i);
+  });
+
+  it('removes copies involving any channel of a group', () => {
+    const copy: NewCopy = {
+      source_message_id: 'm1',
+      source_channel_id: 'chan-en',
+      source_author_id: 'author-1',
+      target_channel_id: 'chan-fr',
+      target_message_id: 'copy-1',
+    };
+    insertCopy(copy);
+    expect(deleteCopiesInvolvingChannels(['chan-en'])).toBe(1);
+    expect(getCopiesBySourceMessage('m1')).toEqual([]);
+  });
+});
