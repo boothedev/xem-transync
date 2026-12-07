@@ -1,0 +1,31 @@
+{
+  "name": "xem",
+  "version": "1.0.0",
+  "description": "Discord translation & channel-sync bot. A message posted in any bound channel is translated into each sibling channel's language and reposted there via webhook under the original author's display name and avatar.",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "discord.js": "^14.28.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": true,
+    "esbuild@0.28.2": true
+  }
+}
