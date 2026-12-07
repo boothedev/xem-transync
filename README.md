@@ -58,19 +58,30 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 | Command | Description |
 | --- | --- |
-| `/sync bind <channel> <group> <language>` | Bind a channel to a group with its language. Creates the group if it does not exist. Rebinding an already-bound channel moves it. |
+| `/sync create <group>` | Create a group (1–32 characters). Errors if it already exists. |
+| `/sync rename <group> <new-name>` | Rename an existing group (autocompleted). |
+| `/sync delete <group>` | Delete a group, its channel bindings, webhooks, and copies (autocompleted). |
+| `/sync bind <channel> <group> <language>` | Bind a channel to an existing group with its language. The group is chosen from existing groups (autocompleted); unknown names are rejected. Rebinding an already-bound channel moves it. |
 | `/sync unbind <channel>` | Remove a channel's binding, its webhook, and copies involving it. |
-| `/sync delete <group>` | Delete a group, its channel bindings, webhooks, and copies. |
 | `/sync list` | Show all groups with their channels and languages. |
 
 `<language>` accepts any code from the Azure Translator language list (autocompleted); each channel in a group should have a distinct language.
+
+```
+/sync create team
+/sync bind #english team en
+/sync bind #french team fr
+/sync rename team international
+```
 
 ## How syncing works
 
 - Every message posted in a bound channel is translated to the language of each other channel in its group and reposted there by a per-channel webhook, using the original author's display name and avatar.
 - **Edits** update the copies; **deletes** remove them.
-- **Replies** become a mention of the referenced author, a translated quote of the referenced message, and a jump link to the real original message.
-- **Attachments, custom emojis, and stickers** are linked, never re-uploaded.
+- **Replies** become a blockquote of the referenced message: `> @referenced-author [translated quoted text](jump link to original message)`. The author is shown as a mention, the quoted text is flattened to plain text (mentions become `@user` / `#channel` / `@role` names, custom emoji become `:name:`, newlines become spaces), and the quote is a masked link to the real original message.
+- **Custom emojis** become clickable images: `<:name:id>` → `[:name:](https://cdn.discordapp.com/emojis/<id>.webp?size=48)`; emoji inside code stays literal.
+- **Stickers** become named links: `[sticker name](https://cdn.discordapp.com/stickers/<id>.<png|gif>)`; Discord default stickers are ignored.
+- **Attachments** become named links: `[filename.ext](cdn url)`. Nothing is re-uploaded.
 - **Bot and webhook messages are ignored**, including the bot's own copies (loop prevention).
 - **Thread messages are not synced.**
 
