@@ -2,11 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildReplyPrefix,
   buildSyncedParts,
-  truncateSnippet,
 } from './pipeline.js';
 
 const ATTACHMENT = 'https://cdn.discordapp.com/attachments/1/2/image.png';
+const ATTACHMENT_NAME = 'image.png';
+const ATTACHMENT_LINE = `[${ATTACHMENT_NAME}](${ATTACHMENT})`;
 const STICKER = 'https://cdn.discordapp.com/stickers/55.png';
+const STICKER_LINE = `[crying cat](${STICKER})`;
+const REPLY_PREFIX = '> <@111> [snippet](https://discord.com/channels/999/222/333)\n';
+
+/** Discord StickerFormatType values, kept numeric to keep this test dependency-free. */
+const PNG_FORMAT = 1;
+const GIF_FORMAT = 4;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -18,13 +25,11 @@ describe('buildSyncedParts chunking', () => {
     const body = paragraphs.join('\n\n');
     expect(body).toHaveLength(4_900);
 
-    const replyPrefix =
-      '<@111> [> quoted](https://discord.com/channels/999/222/333)\n';
     const result = await buildSyncedParts({
       content: body,
-      attachments: [{ url: ATTACHMENT }],
+      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
-      replyPrefix,
+      replyPrefix: REPLY_PREFIX,
       from: 'en',
       to: 'en',
     });
@@ -33,8 +38,8 @@ describe('buildSyncedParts chunking', () => {
     for (const chunk of result.chunks) {
       expect(chunk.length).toBeLessThanOrEqual(2_000);
     }
-    expect(result.chunks[0]!.startsWith(replyPrefix)).toBe(true);
-    expect(result.chunks[0]).toContain(`[.](${ATTACHMENT})`);
+    expect(result.chunks[0]!.startsWith(REPLY_PREFIX)).toBe(true);
+    expect(result.chunks[0]).toContain(ATTACHMENT_LINE);
     for (const paragraph of paragraphs) {
       expect(result.chunks.some((chunk) => chunk.includes(paragraph))).toBe(true);
     }
@@ -86,58 +91,79 @@ describe('buildSyncedParts chunking', () => {
   });
 
   it('does not append an empty chunk when a decorated body ends with a separator', async () => {
-    const replyPrefix = '<@111> [> quoted](https://discord.com/channels/999/222/333)\n';
-    const linkLine = `[.](${ATTACHMENT})`;
-    const firstLimit = 2_000 - replyPrefix.length - (`\n${linkLine}`).length;
+    const firstLimit = 2_000 - REPLY_PREFIX.length - (`\n${ATTACHMENT_LINE}`).length;
     const content = `${'b'.repeat(firstLimit)}\n`;
 
     const result = await buildSyncedParts({
       content,
-      attachments: [{ url: ATTACHMENT }],
+      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
-      replyPrefix,
+      replyPrefix: REPLY_PREFIX,
       from: 'en',
       to: 'en',
     });
 
     expect(result.chunks).toHaveLength(1);
-    expect(result.chunks[0]).toBe(`${replyPrefix}${'b'.repeat(firstLimit)}\n${linkLine}`);
+    expect(result.chunks[0]).toBe(
+      `${REPLY_PREFIX}${'b'.repeat(firstLimit)}\n${ATTACHMENT_LINE}`,
+    );
     expect(result.chunks[0]!.length).toBe(2_000);
     expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
   });
 
   it('moves a paragraph that only fails the reduced first-chunk budget instead of cutting it', async () => {
     const body = 'w'.repeat(1_950);
-    const replyPrefix = '<@111> [> quoted](https://discord.com/channels/999/222/333)\n';
     const result = await buildSyncedParts({
       content: body,
-      attachments: [{ url: ATTACHMENT }],
+      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
-      replyPrefix,
+      replyPrefix: REPLY_PREFIX,
       from: 'en',
       to: 'en',
     });
 
     expect(result.chunks.length).toBe(2);
-    expect(result.chunks[0]).toBe(`${replyPrefix}[.](${ATTACHMENT})`);
+    expect(result.chunks[0]).toBe(`${REPLY_PREFIX}${ATTACHMENT_LINE}`);
     expect(result.chunks[1]).toBe(body);
     for (const chunk of result.chunks) {
       expect(chunk.length).toBeLessThanOrEqual(2_000);
     }
   });
 
-  it('keeps an attachment-only message to a single chunk of link lines', async () => {
+  it('keeps an attachment/sticker-only message to a single chunk of named link lines', async () => {
     const result = await buildSyncedParts({
       content: '',
-      attachments: [{ url: ATTACHMENT }, { url: 'https://example.com/file.txt' }],
-      stickers: [{ id: '55' }],
+      attachments: [
+        { name: ATTACHMENT_NAME, url: ATTACHMENT },
+        { name: 'file.txt', url: 'https://example.com/file.txt' },
+      ],
+      stickers: [{ id: '55', name: 'crying cat', format: PNG_FORMAT }],
       replyPrefix: '',
       from: 'en',
       to: 'fr',
     });
 
     expect(result.chunks).toEqual([
-      `[.](${ATTACHMENT})\n[.](https://example.com/file.txt)\n[.](${STICKER})`,
+      `[${ATTACHMENT_NAME}](${ATTACHMENT})\n[file.txt](https://example.com/file.txt)\n${STICKER_LINE}`,
+    ]);
+  });
+
+  it('uses gif for animated stickers and png otherwise', async () => {
+    const result = await buildSyncedParts({
+      content: '',
+      attachments: [],
+      stickers: [
+        { id: '1', name: 'wave', format: GIF_FORMAT },
+        { id: '2', name: 'cat', format: 3 },
+      ],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([
+      '[wave](https://cdn.discordapp.com/stickers/1.gif)\n' +
+        '[cat](https://cdn.discordapp.com/stickers/2.png)',
     ]);
   });
 
@@ -153,6 +179,40 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([content]);
+  });
+
+  it('renders custom emoji tokens in the body as clickable images', async () => {
+    const content = 'hi <:ded:1344108473654313020> <a:wave:42>';
+    const result = await buildSyncedParts({
+      content,
+      attachments: [],
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([
+      'hi [:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
+        '[:wave:](https://cdn.discordapp.com/emojis/42.webp?size=48)',
+    ]);
+  });
+
+  it('never converts emoji inside inline or fenced code', async () => {
+    const content = '`<:ded:1>` <:ded:2> ```js\n<:ded:3>\n```';
+    const result = await buildSyncedParts({
+      content,
+      attachments: [],
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([
+      '`<:ded:1>` [:ded:](https://cdn.discordapp.com/emojis/2.webp?size=48) ' +
+        '```js\n<:ded:3>\n```',
+    ]);
   });
 
   it('translates only text and spoiler segments and splices tokens back', async () => {
@@ -219,13 +279,34 @@ describe('buildSyncedParts chunking', () => {
       { Text: 'World' },
     ]);
     expect(result.chunks).toEqual([
-      '<@111> [> Bonjour](https://discord.com/channels/999/222/333)\nle monde',
+      '> <@111> [Bonjour](https://discord.com/channels/999/222/333)\nle monde',
+    ]);
+  });
+
+  it('escapes link-label characters in the translated reply snippet', async () => {
+    const result = await buildSyncedParts({
+      content: '',
+      attachments: [],
+      stickers: [],
+      reply: {
+        guildId: '999',
+        authorId: '111',
+        channelId: '222',
+        messageId: '333',
+        snippet: 'see [this] \\ now',
+      },
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([
+      '> <@111> [see \\[this\\] \\\\ now](https://discord.com/channels/999/222/333)\n',
     ]);
   });
 });
 
 describe('buildReplyPrefix', () => {
-  it('formats the mention, quote and jump link exactly', () => {
+  it('formats the blockquote, mention, escaped label and jump link exactly', () => {
     const copy = {
       source_author_id: '111',
       source_channel_id: '222',
@@ -240,41 +321,18 @@ describe('buildReplyPrefix', () => {
         messageId: copy.source_message_id,
         snippet: 'snippet…',
       }),
-    ).toBe('<@111> [> snippet…](https://discord.com/channels/999/222/333)\n');
-  });
-});
-
-describe('truncateSnippet', () => {
-  it('returns short content unchanged', () => {
-    expect(truncateSnippet('short quote')).toBe('short quote');
+    ).toBe('> <@111> [snippet…](https://discord.com/channels/999/222/333)\n');
   });
 
-  it('truncates to the expected first max characters and appends an ellipsis', () => {
-    const content = '0123456789'.repeat(30);
-    const result = truncateSnippet(content, 25);
-
-    expect(result).toBe(`${content.slice(0, 25)}…`);
-  });
-
-  it('stops before a protected token that does not fit, keeping only the exact prefix', () => {
-    const content = `${'a'.repeat(275)} \`keep me whole\``;
-    const result = truncateSnippet(content, 280);
-
-    expect(result).toBe(`${'a'.repeat(275)}…`);
-    expect(result).not.toContain('`');
-  });
-
-  it('stops before a token that starts at the character limit boundary', () => {
-    const content = `${'a'.repeat(279)}\`x\``;
-    const result = truncateSnippet(content, 280);
-
-    expect(result).toBe(`${'a'.repeat(279)}…`);
-    expect(result).not.toContain('`');
-  });
-
-  it('keeps whole spoilers when they fit and truncates the following text exactly', () => {
-    const result = truncateSnippet(`||hi|| ${'a'.repeat(300)}`, 250);
-
-    expect(result).toBe(`||hi|| ${'a'.repeat(243)}…`);
+  it('escapes backslashes and square brackets in the label', () => {
+    expect(
+      buildReplyPrefix({
+        guildId: 999,
+        authorId: '111',
+        channelId: '222',
+        messageId: '333',
+        snippet: 'a[b]\\c',
+      }),
+    ).toBe('> <@111> [a\\[b\\]\\\\c](https://discord.com/channels/999/222/333)\n');
   });
 });

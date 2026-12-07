@@ -1,9 +1,8 @@
+import { attachmentLinks, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
 import { translateSegments } from './translate/azure.js';
-import { reassemble, tokenize, type Segment } from './tokenize.js';
+import { reassembleWithRenderer, tokenize, type Segment } from './tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
-const DEFAULT_SNIPPET_LENGTH = 280;
-const STICKER_CDN = 'https://cdn.discordapp.com/stickers';
 
 export interface ReplyQuoteInput {
   guildId: string | number;
@@ -13,10 +12,22 @@ export interface ReplyQuoteInput {
   snippet: string;
 }
 
+export interface SyncedAttachment {
+  name: string;
+  url: string;
+}
+
+export interface SyncedSticker {
+  id: string;
+  name: string;
+  /** Discord's `StickerFormatType`. */
+  format: number;
+}
+
 export interface SyncedPartsInput {
   content: string;
-  attachments: ReadonlyArray<{ url: string }>;
-  stickers: ReadonlyArray<{ id: string }>;
+  attachments: ReadonlyArray<SyncedAttachment>;
+  stickers: ReadonlyArray<SyncedSticker>;
   /** Pre-built preamble; ignored when `reply` is present. */
   replyPrefix?: string;
   /** Reply quote to translate for this target and render as the preamble. */
@@ -116,7 +127,10 @@ async function translateParts(
   );
 
   const bodyTranslations = snippet === undefined ? translated : translated.slice(1);
-  const body = segments.length === 0 ? '' : reassemble(segments, bodyTranslations);
+  const body =
+    segments.length === 0
+      ? ''
+      : reassembleWithRenderer(segments, bodyTranslations, customEmojiLink);
 
   const translatedSnippet = snippet === undefined ? undefined : (translated[0] ?? '');
   const replyPrefix =
@@ -135,8 +149,8 @@ export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedP
   const { body, replyPrefix } = await translateParts(input);
 
   const linkLines = [
-    ...input.attachments.map((attachment) => `[.](${attachment.url})`),
-    ...input.stickers.map((sticker) => `[.](${STICKER_CDN}/${sticker.id}.png)`),
+    ...attachmentLinks(input.attachments),
+    ...stickerLinks(input.stickers),
   ];
   const linkList = linkLines.join('\n');
   const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
@@ -166,36 +180,7 @@ export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedP
 /** Formats the fake reply preamble used on webhook copies. */
 export function buildReplyPrefix(input: ReplyPrefixInput): string {
   return (
-    `<@${input.authorId}> [> ${input.snippet}]` +
+    `> <@${input.authorId}> [${escapeLinkLabel(input.snippet)}]` +
     `(https://discord.com/channels/${input.guildId}/${input.channelId}/${input.messageId})\n`
   );
-}
-
-/**
- * Truncates quoted content to `max` code units, appending an ellipsis.
- * Protected tokens (code, mentions, URLs, emoji, timestamps) are never cut;
- * truncation stops before one that would not fit.
- */
-export function truncateSnippet(content: string, max = DEFAULT_SNIPPET_LENGTH): string {
-  if (content.length <= max) return content;
-
-  const segments = tokenize(content);
-  let result = '';
-
-  for (const segment of segments) {
-    const renderedLength =
-      segment.type === 'spoiler' ? segment.value.length + 4 : segment.value.length;
-
-    if (result.length + renderedLength <= max) {
-      result += segment.type === 'spoiler' ? `||${segment.value}||` : segment.value;
-      continue;
-    }
-
-    if (segment.type === 'text') {
-      result += segment.value.slice(0, Math.max(0, max - result.length));
-    }
-    return `${result.trimEnd()}…`;
-  }
-
-  return result;
 }

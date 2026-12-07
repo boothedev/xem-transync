@@ -68,20 +68,22 @@ export function tokenize(content: string): Segment[] {
 }
 
 /**
- * Rebuilds content from segments and their translations.
- *
- * `translated` holds one entry per translatable segment (`text` and `spoiler`)
- * in order. Tokens are spliced back verbatim; spoiler values are wrapped in
- * their original `||` bars. An echoing translator therefore reproduces the
- * input byte for byte.
+ * Rebuilds content from segments and their translations, mapping each protected
+ * token through `renderToken` (used to turn custom emoji into links without
+ * touching code spans). `translated` holds one entry per translatable segment
+ * (`text` and `spoiler`) in order; spoiler values are wrapped in `||`.
  */
-export function reassemble(segments: readonly Segment[], translated: readonly string[]): string {
+export function reassembleWithRenderer(
+  segments: readonly Segment[],
+  translated: readonly string[],
+  renderToken: (tokenValue: string) => string,
+): string {
   let translationIndex = 0;
   let result = '';
 
   for (const segment of segments) {
     if (segment.type === 'token') {
-      result += segment.value;
+      result += renderToken(segment.value);
       continue;
     }
 
@@ -95,4 +97,16 @@ export function reassemble(segments: readonly Segment[], translated: readonly st
   }
 
   return result;
+}
+
+/**
+ * Rebuilds content from segments and their translations.
+ *
+ * `translated` holds one entry per translatable segment (`text` and `spoiler`)
+ * in order. Tokens are spliced back verbatim; spoiler values are wrapped in
+ * their original `||` bars. An echoing translator therefore reproduces the
+ * input byte for byte.
+ */
+export function reassemble(segments: readonly Segment[], translated: readonly string[]): string {
+  return reassembleWithRenderer(segments, translated, (value) => value);
 }

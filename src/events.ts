@@ -1,6 +1,7 @@
 import {
   Events,
   MessageType,
+  StickerType,
   type Client,
   type DMChannel,
   type Guild,
@@ -25,7 +26,8 @@ import {
   type Channel,
   type Copy,
 } from './db.js';
-import { buildSyncedParts, truncateSnippet, type SyncedPartsInput } from './pipeline.js';
+import { buildSyncedParts, type SyncedPartsInput } from './pipeline.js';
+import { resolveSnippet, type SnippetLookups } from './render.js';
 import {
   deleteChannelWebhook,
   deleteCopy as deleteWebhookCopy,
@@ -54,9 +56,38 @@ function isIgnored(message: Message): boolean {
   );
 }
 
+/** Cache-first entity lookups for reply snippets; failures yield undefined. */
+function snippetLookups(guild: Guild): SnippetLookups {
+  return {
+    async user(id) {
+      const member =
+        guild.members.cache.get(id) ??
+        (await guild.members.fetch(id).catch(() => null));
+      if (member !== null) return member.displayName;
+
+      const user =
+        guild.client.users.cache.get(id) ??
+        (await guild.client.users.fetch(id).catch(() => null));
+      return user === null ? undefined : (user.globalName ?? user.username);
+    },
+    async channel(id) {
+      const cached = guild.channels.cache.get(id);
+      if (cached !== undefined) return cached.name;
+      const fetched = await guild.channels.fetch(id).catch(() => null);
+      return fetched?.name;
+    },
+    role(id) {
+      return guild.roles.cache.get(id)?.name;
+    },
+  };
+}
+
 async function resolveReply(message: Message): Promise<ResolvedReply | null> {
   const referenceId = message.reference?.messageId;
   if (!referenceId) return null;
+
+  const guild = message.guild;
+  if (guild === null) return null;
 
   let referenced: Message;
   try {
@@ -65,13 +96,14 @@ async function resolveReply(message: Message): Promise<ResolvedReply | null> {
     return null;
   }
 
+  const snippet = await resolveSnippet(referenced.content, snippetLookups(guild));
   const [copy] = getCopiesByTargetMessage(referenceId);
   if (copy !== undefined) {
     return {
       authorId: copy.source_author_id,
       channelId: copy.source_channel_id,
       messageId: copy.source_message_id,
-      snippet: truncateSnippet(referenced.content),
+      snippet,
     };
   }
 
@@ -79,7 +111,7 @@ async function resolveReply(message: Message): Promise<ResolvedReply | null> {
     authorId: referenced.author.id,
     channelId: referenced.channelId,
     messageId: referenced.id,
-    snippet: truncateSnippet(referenced.content),
+    snippet,
   };
 }
 
@@ -92,8 +124,17 @@ function syncedInput(
 ): SyncedPartsInput {
   const base = {
     content: message.content,
-    attachments: [...message.attachments.values()].map((attachment) => ({ url: attachment.url })),
-    stickers: [...message.stickers.values()].map((sticker) => ({ id: sticker.id })),
+    attachments: [...message.attachments.values()].map((attachment) => ({
+      name: attachment.name,
+      url: attachment.url,
+    })),
+    stickers: [...message.stickers.values()]
+      .filter((sticker) => sticker.type !== StickerType.Standard)
+      .map((sticker) => ({
+        id: sticker.id,
+        name: sticker.name,
+        format: sticker.format,
+      })),
     from,
     to,
   };
