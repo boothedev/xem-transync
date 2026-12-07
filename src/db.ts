@@ -95,6 +95,9 @@ const getGroupByNameStmt = db.prepare<[string, string], Group>(
 const getGroupsByGuildStmt = db.prepare<[string], Group>(
   'SELECT * FROM groups WHERE guild_id = ? ORDER BY name ASC',
 );
+const renameGroupStmt = db.prepare<[string, number], Group>(
+  'UPDATE groups SET name = ? WHERE id = ? RETURNING *',
+);
 const deleteGroupStmt = db.prepare<[number]>('DELETE FROM groups WHERE id = ?');
 
 const insertChannelStmt = db.prepare<[string, string, number, string], Channel>(
@@ -174,6 +177,14 @@ export function getGroupByName(guildId: string, name: string): Group | undefined
 /** Returns all groups in a guild, ordered by name. */
 export function getGroupsByGuild(guildId: string): Group[] {
   return getGroupsByGuildStmt.all(guildId);
+}
+
+/**
+ * Renames a group and returns the updated row. Throws if the name is already
+ * used in the same guild (UNIQUE(guild_id, name)).
+ */
+export function renameGroup(id: number, name: string): Group {
+  return renameGroupStmt.get(name, id) as Group;
 }
 
 /** Deletes a group. Foreign keys cascade to its channels rows. */

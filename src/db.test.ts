@@ -6,12 +6,14 @@ import {
   deleteGroup,
   getChannel,
   getCopiesBySourceMessage,
+  getGroupByName,
   getGroupChannels,
   getWebhook,
   insertChannel,
   insertCopy,
   insertGroup,
   insertWebhook,
+  renameGroup,
   type NewCopy,
 } from './db.js';
 
@@ -58,6 +60,26 @@ describe('db writes and reads', () => {
     expect(
       getCopiesBySourceMessage('m1').map((row) => row.target_message_id),
     ).toEqual(['copy-1', 'copy-2']);
+  });
+
+  it('renames a group, persists the name and keeps channels attached', () => {
+    const group = insertGroup('guild-1', 'group1');
+    insertChannel('guild-1', 'chan-en', group.id, 'en');
+
+    const renamed = renameGroup(group.id, 'group2');
+
+    expect(renamed).toMatchObject({ id: group.id, guild_id: 'guild-1', name: 'group2' });
+    expect(getGroupByName('guild-1', 'group2')?.id).toBe(group.id);
+    expect(getGroupByName('guild-1', 'group1')).toBeUndefined();
+    expect(getChannel('chan-en')?.group_id).toBe(group.id);
+  });
+
+  it('rejects renaming a group to a name already used in the guild', () => {
+    const first = insertGroup('guild-1', 'first');
+    insertGroup('guild-1', 'second');
+
+    expect(() => renameGroup(first.id, 'second')).toThrow(/UNIQUE/i);
+    expect(getGroupByName('guild-1', 'first')?.id).toBe(first.id);
   });
 
   it('cascades channel deletion when a group is removed', () => {

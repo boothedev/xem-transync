@@ -18,7 +18,9 @@ import {
   getGroupChannels,
   getGroupsByGuild,
   insertGroup,
+  renameGroup,
   upsertChannel,
+  type Group,
 } from './db.js';
 import { languages } from './languages.js';
 import { deleteChannelWebhook } from './webhooks.js';
@@ -29,8 +31,21 @@ const syncCommand = new SlashCommandBuilder()
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .addSubcommand((subcommand) =>
     subcommand
+      .setName('create')
+      .setDescription('Create a sync group')
+      .addStringOption((option) =>
+        option
+          .setName('group')
+          .setDescription('Group name (1-32 characters)')
+          .setMinLength(1)
+          .setMaxLength(32)
+          .setRequired(true),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('bind')
-      .setDescription('Bind a channel to a sync group')
+      .setDescription('Bind a channel to an existing sync group')
       .addChannelOption((option) =>
         option
           .setName('channel')
@@ -41,7 +56,8 @@ const syncCommand = new SlashCommandBuilder()
       .addStringOption((option) =>
         option
           .setName('group')
-          .setDescription('Group name (1-32 characters)')
+          .setDescription('Existing group (autocompleted)')
+          .setAutocomplete(true)
           .setMinLength(1)
           .setMaxLength(32)
           .setRequired(true),
@@ -56,14 +72,36 @@ const syncCommand = new SlashCommandBuilder()
   )
   .addSubcommand((subcommand) =>
     subcommand
+      .setName('rename')
+      .setDescription('Rename a sync group')
+      .addStringOption((option) =>
+        option
+          .setName('group')
+          .setDescription('Group to rename (autocompleted)')
+          .setAutocomplete(true)
+          .setMinLength(1)
+          .setMaxLength(32)
+          .setRequired(true),
+      )
+      .addStringOption((option) =>
+        option
+          .setName('new-name')
+          .setDescription('New group name (1-32 characters)')
+          .setMinLength(1)
+          .setMaxLength(32)
+          .setRequired(true),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('unbind')
       .setDescription('Remove a channel from its sync group')
       .addChannelOption((option) =>
         option
-            .setName('channel')
-            .setDescription('Channel to unbind')
-            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-            .setRequired(true),
+          .setName('channel')
+          .setDescription('Channel to unbind')
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setRequired(true),
       ),
   )
   .addSubcommand((subcommand) =>
@@ -101,13 +139,25 @@ function languageLabel(code: string): string {
   return name === undefined ? code : `${name}/${code}`;
 }
 
+/** Case-insensitive prefix filter for group autocomplete, capped at 25. */
+export function groupChoices(
+  groups: readonly Group[],
+  typed: string,
+): Array<{ name: string; value: string }> {
+  const query = typed.toLowerCase();
+  return groups
+    .filter((group) => group.name.toLowerCase().startsWith(query))
+    .slice(0, 25)
+    .map((group) => ({ name: group.name, value: group.name }));
+}
+
 async function handleAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
   if (interaction.commandName !== 'sync') return;
 
   const focused = interaction.options.getFocused(true);
-  const query = String(focused.value).toLowerCase();
 
   if (focused.name === 'language') {
+    const query = String(focused.value).toLowerCase();
     const choices = [...languages.entries()]
       .filter(
         ([code, name]) =>
@@ -120,15 +170,86 @@ async function handleAutocomplete(interaction: AutocompleteInteraction): Promise
   }
 
   if (focused.name === 'group' && interaction.guildId !== null) {
-    const choices = getGroupsByGuild(interaction.guildId)
-      .filter((group) => group.name.toLowerCase().startsWith(query))
-      .slice(0, 25)
-      .map((group) => ({ name: group.name, value: group.name }));
-    await interaction.respond(choices);
+    await interaction.respond(
+      groupChoices(getGroupsByGuild(interaction.guildId), String(focused.value)),
+    );
     return;
   }
 
   await interaction.respond([]);
+}
+
+async function handleCreate(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
+  const guild = interaction.guild;
+  if (guild === null) return;
+
+  const groupName = interaction.options.getString('group', true).trim();
+  if (groupName.length === 0 || groupName.length > 32) {
+    await interaction.reply({
+      content: 'Group name must be 1-32 characters.',
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (getGroupByName(guild.id, groupName) !== undefined) {
+    await interaction.reply({
+      content: `Group "${groupName}" already exists.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  insertGroup(guild.id, groupName);
+  await interaction.reply({
+    content: `Created group "${groupName}".`,
+    ephemeral: true,
+  });
+}
+
+async function handleRename(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
+  const guild = interaction.guild;
+  if (guild === null) return;
+
+  const oldName = interaction.options.getString('group', true).trim();
+  const newName = interaction.options.getString('new-name', true).trim();
+
+  if (newName.length === 0 || newName.length > 32) {
+    await interaction.reply({
+      content: 'New group name must be 1-32 characters.',
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const group = getGroupByName(guild.id, oldName);
+  if (group === undefined) {
+    await interaction.reply({ content: `No group named "${oldName}".`, ephemeral: true });
+    return;
+  }
+
+  if (group.name === newName) {
+    await interaction.reply({
+      content: `Renamed group "${group.name}" to "${newName}".`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const conflict = getGroupByName(guild.id, newName);
+  if (conflict !== undefined && conflict.id !== group.id) {
+    await interaction.reply({
+      content: `A group named "${newName}" already exists.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  renameGroup(group.id, newName);
+  await interaction.reply({
+    content: `Renamed group "${group.name}" to "${newName}".`,
+    ephemeral: true,
+  });
 }
 
 async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
@@ -146,6 +267,15 @@ async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): P
     return;
   }
 
+  const group = getGroupByName(guild.id, groupName);
+  if (group === undefined) {
+    await interaction.reply({
+      content: `No group named "${groupName}". Create it with /sync create first.`,
+      ephemeral: true,
+    });
+    return;
+  }
+
   const language = resolveLanguage(interaction.options.getString('language', true));
   if (language === undefined) {
     await interaction.reply({
@@ -155,7 +285,6 @@ async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): P
     return;
   }
 
-  const group = getGroupByName(guild.id, groupName) ?? insertGroup(guild.id, groupName);
   upsertChannel(guild.id, channel.id, group.id, language);
 
   await interaction.reply({
@@ -271,8 +400,14 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
 
   try {
     switch (interaction.options.getSubcommand()) {
+      case 'create':
+        await handleCreate(interaction);
+        break;
       case 'bind':
         await handleBind(interaction);
+        break;
+      case 'rename':
+        await handleRename(interaction);
         break;
       case 'unbind':
         await handleUnbind(interaction);
