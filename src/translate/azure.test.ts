@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { translateSegments } from './azure.js';
+
+const fetchMock = vi.fn<typeof fetch>();
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function translations(...texts: string[]): Response {
+  return jsonResponse(texts.map((text) => ({ translations: [{ text }] })));
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('translateSegments', () => {
+  it('sends one batched request with the required URL, headers and body', async () => {
+    fetchMock.mockResolvedValueOnce(translations('Bonjour', 'Monde'));
+
+    const result = await translateSegments(['Hello', 'World'], 'en', 'fr');
+
+    expect(result).toEqual(['Bonjour', 'Monde']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain('api-version=3.0&from=en&to=fr');
+    expect(init?.method).toBe('POST');
+    expect(init?.headers).toMatchObject({
+      'Ocp-Apim-Subscription-Key': 'test-azure-key',
+      'Ocp-Apim-Subscription-Region': 'test-azure-region',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(String(init?.body))).toEqual([{ Text: 'Hello' }, { Text: 'World' }]);
+  });
+
+  it('maps the response array by index, not by content', async () => {
+    fetchMock.mockResolvedValueOnce(translations('Zwei', 'Eins'));
+
+    await expect(translateSegments(['one', 'two'], 'en', 'de')).resolves.toEqual([
+      'Zwei',
+      'Eins',
+    ]);
+  });
+
+  it('does not call Azure when source and target languages match', async () => {
+    const input = ['unchanged', 'text'];
+    await expect(translateSegments(input, 'en', 'en')).resolves.toEqual(input);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('retries a 429 exactly three times, then throws', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('', { status: 429, headers: { 'Retry-After': '0' } }),
+    );
+
+    await expect(translateSegments(['Hello'], 'en', 'fr')).rejects.toThrow(/429/);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('retries 5xx responses and recovers on a later attempt', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('', { status: 500, headers: { 'Retry-After': '0' } }))
+      .mockResolvedValueOnce(translations('Bonjour'));
+
+    await expect(translateSegments(['Hello'], 'en', 'fr')).resolves.toEqual(['Bonjour']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats an empty translation of non-empty input as a failure', async () => {
+    fetchMock.mockResolvedValueOnce(translations('   '));
+
+    await expect(translateSegments(['Hello'], 'en', 'fr')).rejects.toThrow(/empty translation/);
+  });
+
+  it('sends more than 100 segments as sequential batches of 100', async () => {
+    const input = Array.from({ length: 150 }, (_, i) => `s${i}`);
+    fetchMock
+      .mockResolvedValueOnce(translations(...input.slice(0, 100).map((s) => `a${s}`)))
+      .mockResolvedValueOnce(translations(...input.slice(100).map((s) => `b${s}`)));
+
+    const result = await translateSegments(input, 'en', 'fr');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result).toHaveLength(150);
+    expect(result[0]).toBe('as0');
+    expect(result[100]).toBe('bs100');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toHaveLength(100);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))).toHaveLength(50);
+  });
+
+  it('returns an empty array without fetching when there is nothing to translate', async () => {
+    await expect(translateSegments([], 'en', 'fr')).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
