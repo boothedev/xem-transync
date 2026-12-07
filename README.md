@@ -1,7 +1,5 @@
 # Xem Transync
 
-Repository: https://github.com/boothedev/xem-transync
-
 Discord translation & channel-sync bot. A message posted in any bound channel is translated into each sibling channel's language and reposted there via webhook under the original author's display name and avatar. Xem Transync keeps translated conversations in sync across Discord channels.
 
 ## Requirements
