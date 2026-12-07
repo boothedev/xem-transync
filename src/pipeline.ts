@@ -1,0 +1,165 @@
+import { translateSegments } from './translate/azure.js';
+import { reassemble, tokenize, type Segment } from './tokenize.js';
+
+const MAX_CHUNK_LENGTH = 2_000;
+const DEFAULT_SNIPPET_LENGTH = 280;
+const STICKER_CDN = 'https://cdn.discordapp.com/stickers';
+
+export interface SyncedPartsInput {
+  content: string;
+  attachments: ReadonlyArray<{ url: string }>;
+  stickers: ReadonlyArray<{ id: string }>;
+  replyPrefix: string;
+  from: string;
+  to: string;
+}
+
+export interface SyncedParts {
+  chunks: string[];
+}
+
+export interface ReplyPrefixInput {
+  guildId: string | number;
+  authorId: string | number;
+  channelId: string | number;
+  messageId: string | number;
+  snippet: string;
+}
+
+function hardSplit(text: string, limit: number): string[] {
+  const pieces: string[] = [];
+  for (let offset = 0; offset < text.length; offset += limit) {
+    pieces.push(text.slice(offset, offset + limit));
+  }
+  return pieces;
+}
+
+/**
+ * Splits a body into chunks of at most `firstLimit` (first chunk) and
+ * `restLimit` (later chunks). Cuts prefer paragraph breaks, then line breaks,
+ * and only hard-cut when a single line has no break inside the limit.
+ */
+function chunkBody(body: string, firstLimit: number, restLimit: number): string[] {
+  if (body === '') return [''];
+
+  const chunks: string[] = [];
+  let remaining = body;
+  let limit = firstLimit;
+
+  while (remaining.length > limit) {
+    let cut = remaining.lastIndexOf('\n\n', limit);
+    let separatorLength = cut > 0 ? 2 : 0;
+
+    if (cut <= 0) {
+      cut = remaining.lastIndexOf('\n', limit);
+      separatorLength = cut > 0 ? 1 : 0;
+    }
+    if (cut <= 0) {
+      // No break fits in the first (reduced) chunk. If the leading paragraph
+      // itself fits a full chunk, give the first chunk only the preamble and
+      // move the paragraph rather than cutting through it.
+      const paragraphEnd = remaining.indexOf('\n\n');
+      const leadingLength = paragraphEnd === -1 ? remaining.length : paragraphEnd;
+      if (limit < restLimit && leadingLength <= restLimit) {
+        chunks.push('');
+        limit = restLimit;
+        continue;
+      }
+      cut = limit;
+      separatorLength = 0;
+    }
+
+    chunks.push(remaining.slice(0, cut));
+    remaining = remaining.slice(cut + separatorLength);
+    limit = restLimit;
+  }
+
+  chunks.push(remaining);
+  return chunks;
+}
+
+async function translateContent(content: string, from: string, to: string): Promise<string> {
+  if (content === '') return '';
+
+  const segments = tokenize(content);
+  const translatable = segments
+    .filter((segment: Segment) => segment.type !== 'token')
+    .map((segment) => segment.value);
+
+  const translated = await translateSegments(translatable, from, to);
+  return reassemble(segments, translated);
+}
+
+/**
+ * Builds the translated body plus attachment/sticker links and chunk layout for
+ * one target channel. Pure apart from the Azure call; `from === to` skips it.
+ */
+export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedParts> {
+  const body = await translateContent(input.content, input.from, input.to);
+
+  const linkLines = [
+    ...input.attachments.map((attachment) => `[.](${attachment.url})`),
+    ...input.stickers.map((sticker) => `[.](${STICKER_CDN}/${sticker.id}.png)`),
+  ];
+  const linkList = linkLines.join('\n');
+  const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
+  const { replyPrefix } = input;
+
+  if (replyPrefix.length + body.length + suffix.length <= MAX_CHUNK_LENGTH) {
+    return { chunks: [replyPrefix + body + suffix] };
+  }
+
+  // Pathological decorations cannot share a chunk with the body. Keep output
+  // order but fall back to simple hard cuts so every chunk still fits.
+  if (replyPrefix.length + suffix.length >= MAX_CHUNK_LENGTH) {
+    const chunks = [...hardSplit(replyPrefix, MAX_CHUNK_LENGTH)];
+    if (body !== '') chunks.push(...chunkBody(body, MAX_CHUNK_LENGTH, MAX_CHUNK_LENGTH));
+    if (suffix !== '') chunks.push(...hardSplit(suffix, MAX_CHUNK_LENGTH));
+    return { chunks };
+  }
+
+  const firstLimit = MAX_CHUNK_LENGTH - replyPrefix.length - suffix.length;
+  const bodyChunks = chunkBody(body, firstLimit, MAX_CHUNK_LENGTH);
+  const firstBody = bodyChunks[0];
+  const firstSuffix = linkList === '' ? '' : (firstBody === '' ? linkList : `\n${linkList}`);
+  return {
+    chunks: [replyPrefix + firstBody + firstSuffix, ...bodyChunks.slice(1)],
+  };
+}
+
+/** Formats the fake reply preamble used on webhook copies. */
+export function buildReplyPrefix(input: ReplyPrefixInput): string {
+  return (
+    `<@${input.authorId}> [> ${input.snippet}]` +
+    `(https://discord.com/channels/${input.guildId}/${input.channelId}/${input.messageId})\n`
+  );
+}
+
+/**
+ * Truncates quoted content to `max` code units, appending an ellipsis.
+ * Protected tokens (code, mentions, URLs, emoji, timestamps) are never cut;
+ * truncation stops before one that would not fit.
+ */
+export function truncateSnippet(content: string, max = DEFAULT_SNIPPET_LENGTH): string {
+  if (content.length <= max) return content;
+
+  const segments = tokenize(content);
+  let result = '';
+
+  for (const segment of segments) {
+    const renderedLength =
+      segment.type === 'spoiler' ? segment.value.length + 4 : segment.value.length;
+
+    if (result.length + renderedLength <= max) {
+      result += segment.type === 'spoiler' ? `||${segment.value}||` : segment.value;
+      continue;
+    }
+
+    if (segment.type === 'text') {
+      result += segment.value.slice(0, Math.max(0, max - result.length));
+    }
+    return `${result.trimEnd()}…`;
+  }
+
+  return result;
+}
