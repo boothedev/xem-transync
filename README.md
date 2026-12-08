@@ -68,7 +68,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 | `/sync unbind <channel>` | Remove a channel's binding, its webhook, and copies involving it. |
 | `/sync list` | Show all groups with their channels and languages. |
 
-`<language>` accepts any code from the active translation provider's language list (autocompleted); each channel in a group should have a distinct language. Codes are provider-specific, so switching providers may leave stored codes that the new provider does not recognize — rebind those channels.
+`<language>` accepts any code from the active translation provider's subset of a shared canonical language registry (autocompleted); each channel in a group should have a distinct language. All providers use the same lowercase canonical codes (`en`, `fr`, `de`, `pt`, `zh-hans`, `zh-hant`, `nb`, …) with identical display names; the bot maps them to each provider's API codes internally. `channels.lang` stores canonical codes only. On startup the bot normalizes legacy stored codes (`zh-Hans`/`zh-CN` → `zh-hans`, `en-US`/`en-GB` → `en`, `pt-BR`/`pt-PT` → `pt`, `no` → `nb`), so existing databases keep working.
 
 ```
 /sync create team
@@ -82,10 +82,10 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 - Every message posted in a bound channel is translated to the language of each other channel in its group and reposted there by a per-channel webhook, using the original author's display name and avatar.
 - **Edits** update the copies; **deletes** remove them.
 - **Replies** become a blockquote of the referenced message: `> @referenced-author [translated quoted text](jump link to original message)`. The author is shown as a mention, the quoted text is flattened to plain text (mentions become `@user` / `#channel` / `@role` names, custom emoji become `:name:`, newlines become spaces), and the quote is a masked link to the real original message.
-- **Custom emojis** become clickable images: `[emoji:<name>](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)` — animated emoji use `.gif` (animation is preserved), static emoji use `.webp`. Emoji inside code stays literal.
-- **Stickers** become named links: `[sticker:<name>](https://cdn.discordapp.com/stickers/<id>.<png|gif>)`; Discord default stickers are ignored.
-- **Attachments** become links: `[attachment:<filename>](<cdn url>)`. Nothing is re-uploaded.
-- **Voice messages** become links: `[voice:<m:ss>](<cdn url>)`, using the duration when available and the filename otherwise. They are linked like other media, not transcribed.
+- **Custom emojis** become clickable images: `[[emoji:<name>]](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)` — the visible label is bracketed and wrapped in the Markdown link; animated emoji use `.gif` (animation is preserved), static emoji use `.webp`. Emoji inside code stays literal.
+- **Stickers** become named links: `[[sticker:<name>]](https://cdn.discordapp.com/stickers/<id>.<png|gif>)`; Discord default stickers are ignored.
+- **Attachments** become links: `[[attachment:<filename>]](<cdn url>)`. Nothing is re-uploaded.
+- **Voice messages** become links: `[[voice:<m:ss>]](<cdn url>)`, using the duration when available and the filename otherwise. They are linked like other media, not transcribed.
 - Spaces around translated inline emoji and links are preserved.
 - **Bot and webhook messages are ignored**, including the bot's own copies (loop prevention).
 - **Thread messages are not synced.**
@@ -98,7 +98,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 - Spoiler tags are lost on linked attachments.
 - Lottie stickers may not render as images (the link is still clickable).
 - Voice messages are linked, not transcribed.
-- Language codes are provider-specific; after switching `TRANSLATOR_PROVIDER`, channel bindings whose stored code the new provider does not use must be rebound.
+- After switching `TRANSLATOR_PROVIDER`, language codes supported by both providers keep working; a channel bound to a language the new provider does not support must be rebound.
 - Reactions are not synced.
 - Azure quota or region errors surface as a ⚠️ notice in the source channel; other targets continue.
 
@@ -118,7 +118,7 @@ interface TranslationProvider {
 }
 ```
 
-`translate` returns one string per input segment in the same order; when `from === to`, or when `segments` is empty, it returns without a network call. `languages` maps the provider's supported language codes to display names and backs `/sync bind` autocomplete and validation — codes are provider-specific.
+`translate` returns one string per input segment in the same order; when `from === to`, or when `segments` is empty, it returns without a network call. `languages` is derived from the shared canonical language registry (lowercase codes such as `en`, `fr`, `de`, `pt`, `zh-hans`, `zh-hant`, `nb`) restricted to the provider's supported subset, maps each canonical code to its display name, and backs `/sync bind` autocomplete and validation. Display names are identical across providers. Each provider maps canonical codes to its own API codes internally (Azure, Google, DeepL), so stored codes are provider-independent.
 
 `createTranslationProvider(config)` in `src/translate/index.ts` builds the provider selected by `TRANSLATOR_PROVIDER`, and `SUPPORTED_TRANSLATOR_PROVIDERS` (`['azure', 'google', 'deepl']`) is the allow-list — unknown names fail fast at startup. Built-in providers:
 
@@ -132,7 +132,7 @@ The sync pipeline and event handlers receive the provider via dependency injecti
 
 To add a provider later:
 
-1. Create `src/translate/<provider>.ts` with an implementation of `TranslationProvider`, including its `languages` map.
+1. Create `src/translate/<provider>.ts` with an implementation of `TranslationProvider`, deriving its `languages` from the shared canonical registry and providing a mapping from canonical codes to that provider's API codes.
 2. Register it in `createTranslationProvider` and add its name to `SUPPORTED_TRANSLATOR_PROVIDERS`.
 3. Set `TRANSLATOR_PROVIDER=<name>` and that provider's credentials in `.env`.
 
