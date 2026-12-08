@@ -3,6 +3,7 @@ import {
   attachmentLinks,
   customEmojiLink,
   escapeLinkLabel,
+  formatDuration,
   resolveSnippet,
   stickerLinks,
   type SnippetLookups,
@@ -30,10 +31,10 @@ describe('escapeLinkLabel', () => {
 describe('customEmojiLink', () => {
   it('links static emoji as webp and animated emoji as gif', () => {
     expect(customEmojiLink('<:ded:1344108473654313020>')).toBe(
-      '[:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
+      '[emoji:ded](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
     );
     expect(customEmojiLink('<a:wave:42>')).toBe(
-      '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+      '[emoji:wave](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     );
   });
 
@@ -45,16 +46,41 @@ describe('customEmojiLink', () => {
   });
 });
 
+describe('formatDuration', () => {
+  it('formats m:ss and lets minutes exceed 59', () => {
+    expect(formatDuration(0)).toBe('0:00');
+    expect(formatDuration(59)).toBe('0:59');
+    expect(formatDuration(60)).toBe('1:00');
+    expect(formatDuration(3661)).toBe('61:01');
+    expect(formatDuration(4503)).toBe('75:03');
+    expect(formatDuration(65.9)).toBe('1:05');
+  });
+});
+
 describe('attachment and sticker links', () => {
-  it('renders named attachment links in order', () => {
+  it('renders categorized attachment links in order', () => {
     expect(
       attachmentLinks([
         { name: 'image.png', url: 'https://cdn.discordapp.com/attachments/1/a.png' },
         { name: 'report[1].pdf', url: 'https://example.com/r.pdf' },
       ]),
     ).toEqual([
-      '[image.png](https://cdn.discordapp.com/attachments/1/a.png)',
-      '[report\\[1\\].pdf](https://example.com/r.pdf)',
+      '[attachment:image.png](https://cdn.discordapp.com/attachments/1/a.png)',
+      '[attachment:report\\[1\\].pdf](https://example.com/r.pdf)',
+    ]);
+  });
+
+  it('links voice messages by m:ss duration and falls back to the filename', () => {
+    expect(
+      attachmentLinks([
+        { name: 'voice-message.ogg', url: 'https://cdn.discordapp.com/v/1', voice: true, duration: 65 },
+        { name: 'memo.ogg', url: 'https://cdn.discordapp.com/v/2', voice: true },
+        { name: 'none.ogg', url: 'https://cdn.discordapp.com/v/3', voice: true, duration: null },
+      ]),
+    ).toEqual([
+      '[voice:1:05](https://cdn.discordapp.com/v/1)',
+      '[voice:memo.ogg](https://cdn.discordapp.com/v/2)',
+      '[voice:none.ogg](https://cdn.discordapp.com/v/3)',
     ]);
   });
 
@@ -67,9 +93,9 @@ describe('attachment and sticker links', () => {
         { id: '4', name: 'lottie', format: 3, type: GUILD_STICKER },
       ]),
     ).toEqual([
-      '[crying cat](https://cdn.discordapp.com/stickers/2.png)',
-      '[wave](https://cdn.discordapp.com/stickers/3.gif)',
-      '[lottie](https://cdn.discordapp.com/stickers/4.png)',
+      '[sticker:crying cat](https://cdn.discordapp.com/stickers/2.png)',
+      '[sticker:wave](https://cdn.discordapp.com/stickers/3.gif)',
+      '[sticker:lottie](https://cdn.discordapp.com/stickers/4.png)',
     ]);
   });
 });

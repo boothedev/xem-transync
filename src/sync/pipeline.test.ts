@@ -8,9 +8,9 @@ import {
 
 const ATTACHMENT = 'https://cdn.discordapp.com/attachments/1/2/image.png';
 const ATTACHMENT_NAME = 'image.png';
-const ATTACHMENT_LINE = `[${ATTACHMENT_NAME}](${ATTACHMENT})`;
+const ATTACHMENT_LINE = `[attachment:${ATTACHMENT_NAME}](${ATTACHMENT})`;
 const STICKER = 'https://cdn.discordapp.com/stickers/55.png';
-const STICKER_LINE = `[crying cat](${STICKER})`;
+const STICKER_LINE = `[sticker:crying cat](${STICKER})`;
 const REPLY_PREFIX = '> <@111> [snippet](https://discord.com/channels/999/222/333)\n';
 
 /** Discord StickerFormatType values, kept numeric to keep this test dependency-free. */
@@ -158,7 +158,7 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      `[${ATTACHMENT_NAME}](${ATTACHMENT})\n[file.txt](https://example.com/file.txt)\n${STICKER_LINE}`,
+      `[attachment:${ATTACHMENT_NAME}](${ATTACHMENT})\n[attachment:file.txt](https://example.com/file.txt)\n${STICKER_LINE}`,
     ]);
   });
 
@@ -176,8 +176,36 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      '[wave](https://cdn.discordapp.com/stickers/1.gif)\n' +
-        '[cat](https://cdn.discordapp.com/stickers/2.png)',
+      '[sticker:wave](https://cdn.discordapp.com/stickers/1.gif)\n' +
+        '[sticker:cat](https://cdn.discordapp.com/stickers/2.png)',
+    ]);
+  });
+
+  it('links voice message attachments by duration, falling back to the filename', async () => {
+    const result = await withEcho({
+      content: '',
+      attachments: [
+        {
+          name: 'voice-message.ogg',
+          url: 'https://cdn.discordapp.com/attachments/1/voice.ogg',
+          voice: true,
+          duration: 4_503,
+        },
+        {
+          name: 'memo.ogg',
+          url: 'https://cdn.discordapp.com/attachments/1/memo.ogg',
+          voice: true,
+        },
+      ],
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'fr',
+    });
+
+    expect(result.chunks).toEqual([
+      '[voice:75:03](https://cdn.discordapp.com/attachments/1/voice.ogg)\n' +
+        '[voice:memo.ogg](https://cdn.discordapp.com/attachments/1/memo.ogg)',
     ]);
   });
 
@@ -207,8 +235,8 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      'hi [:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
-        '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+      'hi [emoji:ded](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
+        '[emoji:wave](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     ]);
   });
 
@@ -224,7 +252,7 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      '`<:ded:1>` [:ded:](https://cdn.discordapp.com/emojis/2.webp?size=48) ' +
+      '`<:ded:1>` [emoji:ded](https://cdn.discordapp.com/emojis/2.webp?size=48) ' +
         '```js\n<:ded:3>\n```',
     ]);
   });
@@ -361,7 +389,7 @@ describe('whitespace preservation around translated segments', () => {
     );
 
     expect(result.chunks).toEqual([
-      'hello [:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48) world',
+      'hello [emoji:ded](https://cdn.discordapp.com/emojis/1.webp?size=48) world',
     ]);
   });
 
@@ -379,7 +407,7 @@ describe('whitespace preservation around translated segments', () => {
     );
 
     expect(result.chunks).toEqual([
-      'first\n[:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48)\nsecond',
+      'first\n[emoji:ded](https://cdn.discordapp.com/emojis/1.webp?size=48)\nsecond',
     ]);
   });
 

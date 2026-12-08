@@ -15,6 +15,10 @@ export interface ReplyQuoteInput {
 export interface SyncedAttachment {
   name: string;
   url: string;
+  /** Set when the source message is a voice message. */
+  voice?: boolean;
+  /** Voice message length in seconds when available. */
+  duration?: number | null;
 }
 
 export interface SyncedSticker {
