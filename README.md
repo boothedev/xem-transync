@@ -6,7 +6,7 @@ Discord translation & channel-sync bot. A message posted in any bound channel is
 
 - **Node.js ≥ 22**
 - A **Discord application** with a bot token and the **Message Content** intent enabled (Bot → Privileged Gateway Intents).
-- A **Microsoft Azure Translator** resource (F0 free tier: 2M characters/month) with its **key** and **region**.
+- A **translation provider** — **Microsoft Azure Translator** by default (F0 free tier: 2M characters/month), with its **key** and **region**. Other providers can be plugged in; see [Translation providers](#translation-providers).
 
 ## Setup
 
@@ -22,11 +22,12 @@ Then edit `.env`:
 | Variable | Required | Description |
 | --- | --- | --- |
 | `DISCORD_TOKEN` | yes | Bot token from the Discord Developer Portal. |
-| `AZURE_TRANSLATOR_KEY` | yes | Azure Translator resource key. |
-| `AZURE_TRANSLATOR_REGION` | yes | Azure resource region, e.g. `westeurope`. |
+| `TRANSLATOR_PROVIDER` | no | Translation provider to use (default `azure`). Unknown names abort startup. |
+| `AZURE_TRANSLATOR_KEY` | when `TRANSLATOR_PROVIDER=azure` | Azure Translator resource key. |
+| `AZURE_TRANSLATOR_REGION` | when `TRANSLATOR_PROVIDER=azure` | Azure resource region, e.g. `westeurope`. |
 | `DB_PATH` | no | SQLite file path (default `data/xem.sqlite`). |
 
-The bot exits at startup if any required variable is missing or empty.
+The bot exits at startup if any required variable is missing or empty, or if `TRANSLATOR_PROVIDER` names an unsupported provider. The Azure key and region are only required when the provider is `azure`.
 
 ## Running
 
@@ -97,4 +98,25 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 ## Architecture
 
-TypeScript + discord.js v14. Persistence uses **better-sqlite3** with `groups`, `channels`, `webhooks`, and `copies` tables — `copies` maps each source message to the webhook message IDs it produced, enabling edit/delete/reply propagation. Translation goes through the **Azure Translator** REST API; messages are tokenized so code blocks, mentions, emojis, timestamps, and URLs pass through untranslated. Copies are reposted as webhook messages, one webhook per channel, created lazily.
+TypeScript + discord.js v14. Persistence uses **better-sqlite3** with `groups`, `channels`, `webhooks`, and `copies` tables — `copies` maps each source message to the webhook message IDs it produced, enabling edit/delete/reply propagation. Translation goes through a swappable `TranslationProvider` interface; the built-in provider is the **Azure Translator** REST API. Messages are tokenized so code blocks, mentions, emojis, timestamps, and URLs pass through untranslated. Copies are reposted as webhook messages, one webhook per channel, created lazily.
+
+### Translation providers
+
+Translation is pluggable behind a small interface in `src/translate/provider.ts`:
+
+```ts
+interface TranslationProvider {
+  readonly name: string;
+  translate(segments: readonly string[], from: string, to: string): Promise<string[]>;
+}
+```
+
+`translate` returns one string per input segment in the same order; when `from === to`, or when `segments` is empty, it returns without a network call. `createTranslationProvider(config)` in `src/translate/index.ts` builds the provider selected by `TRANSLATOR_PROVIDER`, and `SUPPORTED_TRANSLATOR_PROVIDERS` (currently `['azure']`) is the allow-list — unknown names fail fast at startup. The Azure provider is `createAzureTranslationProvider({ key, region })` in `src/translate/azure.ts`, the only built-in provider today. The sync pipeline and event handlers receive the provider via dependency injection, so sync logic never changes when a provider is added.
+
+To add a provider later (e.g. Google Cloud Translation or DeepL):
+
+1. Create `src/translate/<provider>.ts` with an implementation of `TranslationProvider`.
+2. Register it in `createTranslationProvider` and add its name to `SUPPORTED_TRANSLATOR_PROVIDERS`.
+3. Set `TRANSLATOR_PROVIDER=<name>` and that provider's credentials in `.env`.
+
+No changes to the pipeline or event handlers are needed.
