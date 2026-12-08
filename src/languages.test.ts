@@ -58,6 +58,14 @@ describe('canonical language registry', () => {
     }
   });
 
+  it('has an Azure API spelling for every multi-part Azure code', () => {
+    const multiPart = AZURE_LANGUAGE_CODES.filter((code) => code.includes('-'));
+    expect(multiPart.length).toBeGreaterThan(0);
+    for (const code of multiPart) {
+      expect(AZURE_API_CODES[code], code).toBeDefined();
+    }
+  });
+
   it('maps canonical codes a provider exposes to non-empty API spellings', () => {
     for (const { name, provider, apiCodes } of providers) {
       for (const [code, apiCode] of Object.entries(apiCodes)) {

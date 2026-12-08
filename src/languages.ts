@@ -225,10 +225,21 @@ export const AZURE_LANGUAGE_CODES: readonly string[] = [
   'zu',
 ];
 
-/** Canonical code -> Azure API spelling. Azure accepts base codes unchanged. */
+/**
+ * Canonical code -> Azure API spelling. Azure accepts base codes unchanged;
+ * multi-part codes use the mixed casing from its language-support table.
+ */
 export const AZURE_API_CODES: Readonly<Record<string, string>> = {
   'zh-hans': 'zh-Hans',
   'zh-hant': 'zh-Hant',
+  'fr-ca': 'fr-ca',
+  'iu-latn': 'iu-Latn',
+  'tlh-latn': 'tlh-Latn',
+  'tlh-piqd': 'tlh-Piqd',
+  'mn-cyrl': 'mn-Cyrl',
+  'mn-mong': 'mn-Mong',
+  'sr-cyrl': 'sr-Cyrl',
+  'sr-latn': 'sr-Latn',
 };
 
 /**

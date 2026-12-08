@@ -65,6 +65,14 @@ describe('createAzureTranslationProvider', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('&from=zh-Hans&to=zh-Hant');
   });
 
+  it('maps canonical script codes to documented Azure API casing', async () => {
+    fetchMock.mockResolvedValueOnce(translations('Hello'));
+
+    await provider.translate(['Zdravo'], 'sr-cyrl', 'en');
+
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('&from=sr-Cyrl&to=en');
+  });
+
   it('maps the response array by index, not by content', async () => {
     fetchMock.mockResolvedValueOnce(translations('Zwei', 'Eins'));
 
