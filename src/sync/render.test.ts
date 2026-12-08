@@ -31,10 +31,10 @@ describe('escapeLinkLabel', () => {
 describe('customEmojiLink', () => {
   it('links static emoji as webp and animated emoji as gif', () => {
     expect(customEmojiLink('<:ded:1344108473654313020>')).toBe(
-      '[emoji:ded](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
+      '[[emoji:ded]](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
     );
     expect(customEmojiLink('<a:wave:42>')).toBe(
-      '[emoji:wave](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+      '[[emoji:wave]](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     );
   });
 
@@ -65,8 +65,8 @@ describe('attachment and sticker links', () => {
         { name: 'report[1].pdf', url: 'https://example.com/r.pdf' },
       ]),
     ).toEqual([
-      '[attachment:image.png](https://cdn.discordapp.com/attachments/1/a.png)',
-      '[attachment:report\\[1\\].pdf](https://example.com/r.pdf)',
+      '[[attachment:image.png]](https://cdn.discordapp.com/attachments/1/a.png)',
+      '[[attachment:report\\[1\\].pdf]](https://example.com/r.pdf)',
     ]);
   });
 
@@ -78,9 +78,9 @@ describe('attachment and sticker links', () => {
         { name: 'none.ogg', url: 'https://cdn.discordapp.com/v/3', voice: true, duration: null },
       ]),
     ).toEqual([
-      '[voice:1:05](https://cdn.discordapp.com/v/1)',
-      '[voice:memo.ogg](https://cdn.discordapp.com/v/2)',
-      '[voice:none.ogg](https://cdn.discordapp.com/v/3)',
+      '[[voice:1:05]](https://cdn.discordapp.com/v/1)',
+      '[[voice:memo.ogg]](https://cdn.discordapp.com/v/2)',
+      '[[voice:none.ogg]](https://cdn.discordapp.com/v/3)',
     ]);
   });
 
@@ -93,9 +93,9 @@ describe('attachment and sticker links', () => {
         { id: '4', name: 'lottie', format: 3, type: GUILD_STICKER },
       ]),
     ).toEqual([
-      '[sticker:crying cat](https://cdn.discordapp.com/stickers/2.png)',
-      '[sticker:wave](https://cdn.discordapp.com/stickers/3.gif)',
-      '[sticker:lottie](https://cdn.discordapp.com/stickers/4.png)',
+      '[[sticker:crying cat]](https://cdn.discordapp.com/stickers/2.png)',
+      '[[sticker:wave]](https://cdn.discordapp.com/stickers/3.gif)',
+      '[[sticker:lottie]](https://cdn.discordapp.com/stickers/4.png)',
     ]);
   });
 });

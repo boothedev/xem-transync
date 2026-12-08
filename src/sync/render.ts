@@ -23,7 +23,7 @@ export function customEmojiLink(token: string): string {
   if (match === null) return token;
   const [, animated, name, id] = match;
   const extension = animated === 'a' ? 'gif' : 'webp';
-  return `[emoji:${name}](${EMOJI_CDN}/${id}.${extension}?size=48)`;
+  return `[[emoji:${name}]](${EMOJI_CDN}/${id}.${extension}?size=48)`;
 }
 
 export interface AttachmentLinkInput {
@@ -55,7 +55,7 @@ export function attachmentLinks(attachments: readonly AttachmentLinkInput[]): st
     } else {
       kind = `attachment:${attachment.name}`;
     }
-    return `[${escapeLinkLabel(kind)}](${attachment.url})`;
+    return `[[${escapeLinkLabel(kind)}]](${attachment.url})`;
   });
 }
 
@@ -81,7 +81,7 @@ export function stickerLinks(stickers: readonly StickerLinkInput[]): string[] {
     .filter((sticker) => sticker.type !== StickerType.Standard)
     .map(
       (sticker) =>
-        `[sticker:${escapeLinkLabel(sticker.name)}](${STICKER_CDN}/${sticker.id}.${stickerExtension(sticker.format)})`,
+        `[[sticker:${escapeLinkLabel(sticker.name)}]](${STICKER_CDN}/${sticker.id}.${stickerExtension(sticker.format)})`,
     );
 }
 
