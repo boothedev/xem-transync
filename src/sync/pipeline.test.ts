@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import type { TranslationProvider } from '../translate/provider.js';
 import {
   buildReplyPrefix,
   buildSyncedParts,
+  type SyncedPartsInput,
 } from './pipeline.js';
 
 const ATTACHMENT = 'https://cdn.discordapp.com/attachments/1/2/image.png';
@@ -15,9 +17,17 @@ const REPLY_PREFIX = '> <@111> [snippet](https://discord.com/channels/999/222/33
 const PNG_FORMAT = 1;
 const GIF_FORMAT = 4;
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+/** Identity provider for tests that do not exercise translation. */
+const echoProvider: TranslationProvider = {
+  name: 'echo',
+  async translate(segments) {
+    return [...segments];
+  },
+};
+
+function withEcho(input: SyncedPartsInput) {
+  return buildSyncedParts(input, echoProvider);
+}
 
 describe('buildSyncedParts chunking', () => {
   it('chunks a 4900-char body to <=2000, preferring paragraph breaks, with prefix and links on the first chunk', async () => {
@@ -25,7 +35,7 @@ describe('buildSyncedParts chunking', () => {
     const body = paragraphs.join('\n\n');
     expect(body).toHaveLength(4_900);
 
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: body,
       attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
@@ -47,7 +57,7 @@ describe('buildSyncedParts chunking', () => {
 
   it('hard-cuts a single unbreakable paragraph that exceeds the chunk cap', async () => {
     const body = 'z'.repeat(4_500);
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: body,
       attachments: [],
       stickers: [],
@@ -74,7 +84,7 @@ describe('buildSyncedParts chunking', () => {
     ];
 
     for (const { content, expected } of cases) {
-      const result = await buildSyncedParts({
+      const result = await withEcho({
         content,
         attachments: [],
         stickers: [],
@@ -94,7 +104,7 @@ describe('buildSyncedParts chunking', () => {
     const firstLimit = 2_000 - REPLY_PREFIX.length - (`\n${ATTACHMENT_LINE}`).length;
     const content = `${'b'.repeat(firstLimit)}\n`;
 
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content,
       attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
@@ -113,7 +123,7 @@ describe('buildSyncedParts chunking', () => {
 
   it('moves a paragraph that only fails the reduced first-chunk budget instead of cutting it', async () => {
     const body = 'w'.repeat(1_950);
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: body,
       attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
       stickers: [],
@@ -131,7 +141,7 @@ describe('buildSyncedParts chunking', () => {
   });
 
   it('keeps an attachment/sticker-only message to a single chunk of named link lines', async () => {
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: '',
       attachments: [
         { name: ATTACHMENT_NAME, url: ATTACHMENT },
@@ -149,7 +159,7 @@ describe('buildSyncedParts chunking', () => {
   });
 
   it('uses gif for animated stickers and png otherwise', async () => {
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: '',
       attachments: [],
       stickers: [
@@ -169,7 +179,7 @@ describe('buildSyncedParts chunking', () => {
 
   it('leaves text untouched for a same-language target', async () => {
     const content = 'Hello **world** `code` <@123>';
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content,
       attachments: [],
       stickers: [],
@@ -183,7 +193,7 @@ describe('buildSyncedParts chunking', () => {
 
   it('renders custom emoji tokens in the body as clickable images', async () => {
     const content = 'hi <:ded:1344108473654313020> <a:wave:42>';
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content,
       attachments: [],
       stickers: [],
@@ -200,7 +210,7 @@ describe('buildSyncedParts chunking', () => {
 
   it('never converts emoji inside inline or fenced code', async () => {
     const content = '`<:ded:1>` <:ded:2> ```js\n<:ded:3>\n```';
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content,
       attachments: [],
       stickers: [],
@@ -216,75 +226,90 @@ describe('buildSyncedParts chunking', () => {
   });
 
   it('translates only text and spoiler segments and splices tokens back', async () => {
-    const fetchMock = vi.fn<typeof fetch>();
-    vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify([
-          { translations: [{ text: 'Bonjour ' }] },
-          { translations: [{ text: ' le monde ' }] },
-          { translations: [{ text: 'secret' }] },
-        ]),
-        { status: 200 },
-      ),
+    const calls: Array<{ segments: readonly string[]; from: string; to: string }> = [];
+    const provider: TranslationProvider = {
+      name: 'fake',
+      async translate(segments, from, to) {
+        calls.push({ segments, from, to });
+        return ['Bonjour ', ' le monde ', 'secret'];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'Hello `code` world ||spoiled||',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
     );
 
-    const result = await buildSyncedParts({
-      content: 'Hello `code` world ||spoiled||',
-      attachments: [],
-      stickers: [],
-      replyPrefix: '',
-      from: 'en',
-      to: 'fr',
-    });
-
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual([
-      { Text: 'Hello ' },
-      { Text: ' world ' },
-      { Text: 'spoiled' },
-    ]);
+    expect(calls).toEqual([{ segments: ['Hello ', ' world ', 'spoiled'], from: 'en', to: 'fr' }]);
     expect(result.chunks).toEqual(['Bonjour `code` le monde ||secret||']);
   });
 
   it('translates the reply snippet per target in the same batch, before the body', async () => {
-    const fetchMock = vi.fn<typeof fetch>();
-    vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify([
-          { translations: [{ text: 'Bonjour' }] },
-          { translations: [{ text: 'le monde' }] },
-        ]),
-        { status: 200 },
-      ),
+    const batches: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'fake',
+      async translate(segments) {
+        batches.push([...segments]);
+        return ['Bonjour', 'le monde'];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'World',
+        attachments: [],
+        stickers: [],
+        reply: {
+          guildId: '999',
+          authorId: '111',
+          channelId: '222',
+          messageId: '333',
+          snippet: 'Hello',
+        },
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
     );
 
-    const result = await buildSyncedParts({
-      content: 'World',
-      attachments: [],
-      stickers: [],
-      reply: {
-        guildId: '999',
-        authorId: '111',
-        channelId: '222',
-        messageId: '333',
-        snippet: 'Hello',
-      },
-      from: 'en',
-      to: 'fr',
-    });
-
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual([
-      { Text: 'Hello' },
-      { Text: 'World' },
-    ]);
+    expect(batches).toEqual([['Hello', 'World']]);
     expect(result.chunks).toEqual([
       '> <@111> [Bonjour](https://discord.com/channels/999/222/333)\nle monde',
     ]);
   });
 
+  it('uses an injected provider for translation', async () => {
+    const upperProvider: TranslationProvider = {
+      name: 'upper',
+      async translate(segments) {
+        return segments.map((segment) => segment.toUpperCase());
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'Hello world',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      upperProvider,
+    );
+
+    expect(result.chunks).toEqual(['HELLO WORLD']);
+  });
+
   it('escapes link-label characters in the translated reply snippet', async () => {
-    const result = await buildSyncedParts({
+    const result = await withEcho({
       content: '',
       attachments: [],
       stickers: [],

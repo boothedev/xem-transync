@@ -28,6 +28,7 @@ import {
 } from '../db/index.js';
 import { buildSyncedParts, type SyncedPartsInput } from '../sync/pipeline.js';
 import { resolveSnippet, type SnippetLookups } from '../sync/render.js';
+import type { TranslationProvider } from '../translate/provider.js';
 import {
   deleteChannelWebhook,
   deleteCopy as deleteWebhookCopy,
@@ -171,12 +172,14 @@ async function syncToTarget(
   source: Channel,
   target: Channel,
   reply: ResolvedReply | null,
+  provider: TranslationProvider,
 ): Promise<void> {
   await ensureWebhook(message.guild!, target.channel_id);
 
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
     syncedInput(message, guildId, source.lang, target.lang, reply),
+    provider,
   );
   const messageIds = await send(target.channel_id, parts.chunks, username, avatarUrl);
 
@@ -191,7 +194,10 @@ async function syncToTarget(
   }
 }
 
-export async function handleMessageCreate(message: Message): Promise<void> {
+export async function handleMessageCreate(
+  message: Message,
+  provider: TranslationProvider,
+): Promise<void> {
   if (isIgnored(message)) return;
   const guild = message.guild;
   if (guild === null) return;
@@ -209,7 +215,7 @@ export async function handleMessageCreate(message: Message): Promise<void> {
   await Promise.allSettled(
     targets.map(async (target) => {
       try {
-        await syncToTarget(message, guild.id, source, target, reply);
+        await syncToTarget(message, guild.id, source, target, reply, provider);
       } catch (error) {
         await reportFailure(message, target.channel_id, error);
       }
@@ -220,6 +226,7 @@ export async function handleMessageCreate(message: Message): Promise<void> {
 export async function handleMessageUpdate(
   _oldMessage: Message | PartialMessage,
   newMessage: Message,
+  provider: TranslationProvider,
 ): Promise<void> {
   let message = newMessage;
   if (message.partial) {
@@ -252,7 +259,7 @@ export async function handleMessageUpdate(
   await Promise.allSettled(
     [...copiesByTarget.entries()].map(async ([targetChannelId, rows]) => {
       try {
-        await updateTarget(message, guild.id, source, targetChannelId, rows, reply);
+        await updateTarget(message, guild.id, source, targetChannelId, rows, reply, provider);
       } catch (error) {
         await reportFailure(message, targetChannelId, error);
       }
@@ -267,6 +274,7 @@ async function updateTarget(
   targetChannelId: string,
   rows: Copy[],
   reply: ResolvedReply | null,
+  provider: TranslationProvider,
 ): Promise<void> {
   const target = getChannel(targetChannelId);
   if (target === undefined) return;
@@ -276,6 +284,7 @@ async function updateTarget(
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
     syncedInput(message, guildId, source.lang, target.lang, reply),
+    provider,
   );
 
   const shared = Math.min(rows.length, parts.chunks.length);
@@ -379,15 +388,15 @@ export async function handleChannelDelete(
 }
 
 /** Registers message/channel handlers; event failures are logged, never fatal. */
-export function registerEventHandlers(client: Client): void {
+export function registerEventHandlers(client: Client, provider: TranslationProvider): void {
   client.on(Events.MessageCreate, (message) => {
-    void handleMessageCreate(message).catch((error: unknown) =>
+    void handleMessageCreate(message, provider).catch((error: unknown) =>
       console.error('messageCreate handler failed:', error),
     );
   });
 
   client.on(Events.MessageUpdate, (_oldMessage, newMessage) => {
-    void handleMessageUpdate(_oldMessage, newMessage).catch((error: unknown) =>
+    void handleMessageUpdate(_oldMessage, newMessage, provider).catch((error: unknown) =>
       console.error('messageUpdate handler failed:', error),
     );
   });

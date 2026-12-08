@@ -1,5 +1,5 @@
 import { attachmentLinks, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
-import { translateSegments } from '../translate/azure.js';
+import type { TranslationProvider } from '../translate/provider.js';
 import { reassembleWithRenderer, tokenize, type Segment } from './tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
@@ -113,6 +113,7 @@ function nonEmptyChunks(chunks: readonly string[]): string[] {
 
 async function translateParts(
   input: SyncedPartsInput,
+  provider: TranslationProvider,
 ): Promise<{ body: string; replyPrefix: string }> {
   const segments = input.content === '' ? [] : tokenize(input.content);
   const translatable = segments
@@ -120,7 +121,7 @@ async function translateParts(
     .map((segment) => segment.value);
 
   const snippet = input.reply?.snippet;
-  const translated = await translateSegments(
+  const translated = await provider.translate(
     snippet === undefined ? translatable : [snippet, ...translatable],
     input.from,
     input.to,
@@ -143,10 +144,13 @@ async function translateParts(
 
 /**
  * Builds the translated body plus attachment/sticker links and chunk layout for
- * one target channel. Pure apart from the Azure call; `from === to` skips it.
+ * one target channel. Pure apart from the injected provider call.
  */
-export async function buildSyncedParts(input: SyncedPartsInput): Promise<SyncedParts> {
-  const { body, replyPrefix } = await translateParts(input);
+export async function buildSyncedParts(
+  input: SyncedPartsInput,
+  provider: TranslationProvider,
+): Promise<SyncedParts> {
+  const { body, replyPrefix } = await translateParts(input, provider);
 
   const linkLines = [
     ...attachmentLinks(input.attachments),

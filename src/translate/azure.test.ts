@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { translateSegments } from './azure.js';
+import { createAzureTranslationProvider } from './azure.js';
+import type { TranslationProvider } from './provider.js';
 
 const fetchMock = vi.fn<typeof fetch>();
+let provider: TranslationProvider;
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -17,17 +19,22 @@ function translations(...texts: string[]): Response {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
+  provider = createAzureTranslationProvider({ key: 'test-azure-key', region: 'test-azure-region' });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('translateSegments', () => {
+describe('createAzureTranslationProvider', () => {
+  it('reports its name as azure', () => {
+    expect(provider.name).toBe('azure');
+  });
+
   it('sends one batched request with the required URL, headers and body', async () => {
     fetchMock.mockResolvedValueOnce(translations('Bonjour', 'Monde'));
 
-    const result = await translateSegments(['Hello', 'World'], 'en', 'fr');
+    const result = await provider.translate(['Hello', 'World'], 'en', 'fr');
 
     expect(result).toEqual(['Bonjour', 'Monde']);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -45,7 +52,7 @@ describe('translateSegments', () => {
   it('maps the response array by index, not by content', async () => {
     fetchMock.mockResolvedValueOnce(translations('Zwei', 'Eins'));
 
-    await expect(translateSegments(['one', 'two'], 'en', 'de')).resolves.toEqual([
+    await expect(provider.translate(['one', 'two'], 'en', 'de')).resolves.toEqual([
       'Zwei',
       'Eins',
     ]);
@@ -53,7 +60,7 @@ describe('translateSegments', () => {
 
   it('does not call Azure when source and target languages match', async () => {
     const input = ['unchanged', 'text'];
-    await expect(translateSegments(input, 'en', 'en')).resolves.toEqual(input);
+    await expect(provider.translate(input, 'en', 'en')).resolves.toEqual(input);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -62,7 +69,7 @@ describe('translateSegments', () => {
       new Response('', { status: 429, headers: { 'Retry-After': '0' } }),
     );
 
-    await expect(translateSegments(['Hello'], 'en', 'fr')).rejects.toThrow(/429/);
+    await expect(provider.translate(['Hello'], 'en', 'fr')).rejects.toThrow(/429/);
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
@@ -71,14 +78,14 @@ describe('translateSegments', () => {
       .mockResolvedValueOnce(new Response('', { status: 500, headers: { 'Retry-After': '0' } }))
       .mockResolvedValueOnce(translations('Bonjour'));
 
-    await expect(translateSegments(['Hello'], 'en', 'fr')).resolves.toEqual(['Bonjour']);
+    await expect(provider.translate(['Hello'], 'en', 'fr')).resolves.toEqual(['Bonjour']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('treats an empty translation of non-empty input as a failure', async () => {
     fetchMock.mockResolvedValueOnce(translations('   '));
 
-    await expect(translateSegments(['Hello'], 'en', 'fr')).rejects.toThrow(/empty translation/);
+    await expect(provider.translate(['Hello'], 'en', 'fr')).rejects.toThrow(/empty translation/);
   });
 
   it('sends more than 100 segments as sequential batches of 100', async () => {
@@ -87,7 +94,7 @@ describe('translateSegments', () => {
       .mockResolvedValueOnce(translations(...input.slice(0, 100).map((s) => `a${s}`)))
       .mockResolvedValueOnce(translations(...input.slice(100).map((s) => `b${s}`)));
 
-    const result = await translateSegments(input, 'en', 'fr');
+    const result = await provider.translate(input, 'en', 'fr');
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result).toHaveLength(150);
@@ -98,7 +105,7 @@ describe('translateSegments', () => {
   });
 
   it('returns an empty array without fetching when there is nothing to translate', async () => {
-    await expect(translateSegments([], 'en', 'fr')).resolves.toEqual([]);
+    await expect(provider.translate([], 'en', 'fr')).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

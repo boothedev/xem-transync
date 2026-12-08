@@ -2,6 +2,9 @@ import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import { COMMANDS, handleInteraction } from './discord/commands.js';
 import { config } from './config.js';
 import { registerEventHandlers } from './discord/events.js';
+import { createTranslationProvider } from './translate/index.js';
+
+const translationProvider = createTranslationProvider(config);
 
 const client = new Client({
   intents: [
@@ -12,7 +15,7 @@ const client = new Client({
   partials: [Partials.Message, Partials.Channel],
 });
 
-registerEventHandlers(client);
+registerEventHandlers(client, translationProvider);
 
 client.on(Events.InteractionCreate, (interaction) => {
   void handleInteraction(interaction).catch((error: unknown) =>

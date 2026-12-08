@@ -1,13 +1,19 @@
 import { existsSync } from 'node:fs';
+import {
+  SUPPORTED_TRANSLATOR_PROVIDERS,
+  isSupportedTranslatorProvider,
+} from './translator-providers.js';
 
 export interface Config {
   readonly discordToken: string;
+  readonly translatorProvider: string;
   readonly azureTranslatorKey: string;
   readonly azureTranslatorRegion: string;
   readonly dbPath: string;
 }
 
 const DEFAULT_DB_PATH = 'data/xem.sqlite';
+const DEFAULT_TRANSLATOR_PROVIDER = 'azure';
 
 // Load a local .env when present. Real environment variables win over the file.
 if (existsSync('.env')) {
@@ -27,9 +33,30 @@ function required(name: string): string {
   return value;
 }
 
+function translatorProvider(): string {
+  const configured = process.env.TRANSLATOR_PROVIDER?.trim().toLowerCase();
+  const value =
+    configured === undefined || configured === '' ? DEFAULT_TRANSLATOR_PROVIDER : configured;
+
+  if (!isSupportedTranslatorProvider(value)) {
+    console.error(
+      `Unsupported translator provider: "${value}". ` +
+        `Supported providers: ${SUPPORTED_TRANSLATOR_PROVIDERS.join(', ')}`,
+    );
+    process.exit(1);
+  }
+  return value;
+}
+
+const selectedTranslatorProvider = translatorProvider();
+
 export const config: Config = {
   discordToken: required('DISCORD_TOKEN'),
-  azureTranslatorKey: required('AZURE_TRANSLATOR_KEY'),
-  azureTranslatorRegion: required('AZURE_TRANSLATOR_REGION'),
+  translatorProvider: selectedTranslatorProvider,
+  // Credentials only matter for providers that need them; Azure is the only one today.
+  azureTranslatorKey:
+    selectedTranslatorProvider === 'azure' ? required('AZURE_TRANSLATOR_KEY') : '',
+  azureTranslatorRegion:
+    selectedTranslatorProvider === 'azure' ? required('AZURE_TRANSLATOR_REGION') : '',
   dbPath: process.env.DB_PATH ?? DEFAULT_DB_PATH,
 };

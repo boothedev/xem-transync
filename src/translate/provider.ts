@@ -1,0 +1,12 @@
+/**
+ * A swappable translation backend.
+ *
+ * Implementations must preserve array order and return one translation per
+ * input segment. When `from === to` or `segments` is empty they must return the
+ * segments unchanged without making any network request. Batching and retries
+ * are provider-internal details.
+ */
+export interface TranslationProvider {
+  readonly name: string;
+  translate(segments: readonly string[], from: string, to: string): Promise<string[]>;
+}

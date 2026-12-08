@@ -1,16 +1,17 @@
-import { config } from '../config.js';
+import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
 const MAX_BATCH_SIZE = 100;
 const MAX_RETRIES = 3;
 const FALLBACK_BACKOFF_MS = 2_000;
 
-interface AzureTranslationResponse {
-  translations?: Array<{ text?: string }>;
+interface AzureTranslationProviderOptions {
+  key: string;
+  region: string;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+interface AzureTranslationResponse {
+  translations?: Array<{ text?: string }>;
 }
 
 function retryDelayMs(response: Response): number {
@@ -43,56 +44,72 @@ function parseTranslations(
   });
 }
 
-async function translateBatch(texts: readonly string[], from: string, to: string): Promise<string[]> {
-  const url = `${TRANSLATE_URL}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+class AzureTranslationProvider implements TranslationProvider {
+  readonly name = 'azure';
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Ocp-Apim-Subscription-Key': config.azureTranslatorKey,
-        'Ocp-Apim-Subscription-Region': config.azureTranslatorRegion,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(texts.map((Text) => ({ Text }))),
-    });
+  constructor(private readonly options: AzureTranslationProviderOptions) {}
 
-    if (response.ok) {
-      return parseTranslations(await response.json(), texts, response.status);
+  /**
+   * Translates each segment independently, preserving array order.
+   *
+   * No request is made when the languages match or there is nothing to
+   * translate. Segments are sent in sequential batches of at most 100 (the
+   * Azure limit).
+   */
+  async translate(segments: readonly string[], from: string, to: string): Promise<string[]> {
+    if (from === to || segments.length === 0) return [...segments];
+
+    const translated: string[] = [];
+    for (let offset = 0; offset < segments.length; offset += MAX_BATCH_SIZE) {
+      const batch = segments.slice(offset, offset + MAX_BATCH_SIZE);
+      translated.push(...(await this.translateBatch(batch, from, to)));
     }
-
-    if (response.status === 429 || response.status >= 500) {
-      if (attempt === MAX_RETRIES) {
-        throw new Error(`Azure Translator request failed after ${MAX_RETRIES} retries (HTTP ${response.status})`);
-      }
-      await sleep(retryDelayMs(response));
-      continue;
-    }
-
-    throw new Error(`Azure Translator request failed (HTTP ${response.status})`);
+    return translated;
   }
 
-  // Unreachable: the loop either returns or throws on its final attempt.
-  throw new Error('Azure Translator request failed');
+  private async translateBatch(
+    texts: readonly string[],
+    from: string,
+    to: string,
+  ): Promise<string[]> {
+    const url = `${TRANSLATE_URL}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Ocp-Apim-Subscription-Key': this.options.key,
+          'Ocp-Apim-Subscription-Region': this.options.region,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(texts.map((Text) => ({ Text }))),
+      });
+
+      if (response.ok) {
+        return parseTranslations(await response.json(), texts, response.status);
+      }
+
+      if (response.status === 429 || response.status >= 500) {
+        if (attempt === MAX_RETRIES) {
+          throw new Error(
+            `Azure Translator request failed after ${MAX_RETRIES} retries (HTTP ${response.status})`,
+          );
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs(response)));
+        continue;
+      }
+
+      throw new Error(`Azure Translator request failed (HTTP ${response.status})`);
+    }
+
+    // Unreachable: the loop either returns or throws on its final attempt.
+    throw new Error('Azure Translator request failed');
+  }
 }
 
-/**
- * Translates each segment independently, preserving array order.
- *
- * No request is made when the languages match or there is nothing to translate.
- * Segments are sent in sequential batches of at most 100 (the Azure limit).
- */
-export async function translateSegments(
-  segments: string[],
-  from: string,
-  to: string,
-): Promise<string[]> {
-  if (from === to || segments.length === 0) return segments;
-
-  const translated: string[] = [];
-  for (let offset = 0; offset < segments.length; offset += MAX_BATCH_SIZE) {
-    const batch = segments.slice(offset, offset + MAX_BATCH_SIZE);
-    translated.push(...(await translateBatch(batch, from, to)));
-  }
-  return translated;
+/** Builds the Azure Translator backend for the given subscription credentials. */
+export function createAzureTranslationProvider(
+  options: AzureTranslationProviderOptions,
+): TranslationProvider {
+  return new AzureTranslationProvider(options);
 }
