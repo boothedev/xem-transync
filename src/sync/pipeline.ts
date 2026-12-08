@@ -111,6 +111,37 @@ function nonEmptyChunks(chunks: readonly string[]): string[] {
   return chunks.filter((chunk) => chunk.trim() !== '');
 }
 
+interface BoundaryParts {
+  /** Exact original segment, returned unchanged when the core is blank. */
+  value: string;
+  leading: string;
+  core: string;
+  trailing: string;
+}
+
+/**
+ * Sentences are sent to translation APIs without their boundary whitespace,
+ * which those APIs commonly trim anyway. Keeping it aside and gluing it back
+ * stops token/emoji links from butting against neighboring words.
+ */
+function splitBoundaryWhitespace(value: string): BoundaryParts {
+  const firstNonSpace = /\S/.exec(value);
+  if (firstNonSpace === null) {
+    return { value, leading: value, core: '', trailing: '' };
+  }
+
+  const start = firstNonSpace.index;
+  let end = value.length;
+  while (end > start && /\s/.test(value[end - 1]!)) end -= 1;
+
+  return {
+    value,
+    leading: value.slice(0, start),
+    core: value.slice(start, end),
+    trailing: value.slice(end),
+  };
+}
+
 async function translateParts(
   input: SyncedPartsInput,
   provider: TranslationProvider,
@@ -118,22 +149,37 @@ async function translateParts(
   const segments = input.content === '' ? [] : tokenize(input.content);
   const translatable = segments
     .filter((segment: Segment) => segment.type !== 'token')
-    .map((segment) => segment.value);
+    .map((segment) => splitBoundaryWhitespace(segment.value));
 
   const snippet = input.reply?.snippet;
-  const translated = await provider.translate(
-    snippet === undefined ? translatable : [snippet, ...translatable],
-    input.from,
-    input.to,
-  );
+  const snippetParts = snippet === undefined ? undefined : splitBoundaryWhitespace(snippet);
 
-  const bodyTranslations = snippet === undefined ? translated : translated.slice(1);
+  // Only non-whitespace cores reach the provider, in snippet-first order.
+  const requests = [
+    ...(snippetParts !== undefined && snippetParts.core !== '' ? [snippetParts.core] : []),
+    ...translatable.filter((parts) => parts.core !== '').map((parts) => parts.core),
+  ];
+  const translated =
+    requests.length === 0 ? [] : await provider.translate(requests, input.from, input.to);
+
+  let cursor = 0;
+  const restore = (parts: BoundaryParts): string => {
+    if (parts.core === '') return parts.value;
+    const value = translated[cursor];
+    cursor += 1;
+    if (value === undefined) {
+      throw new Error(`Missing translation for segment ${cursor - 1}`);
+    }
+    return parts.leading + value + parts.trailing;
+  };
+
+  const translatedSnippet = snippetParts === undefined ? undefined : restore(snippetParts);
+  const bodyTranslations = translatable.map(restore);
   const body =
     segments.length === 0
       ? ''
       : reassembleWithRenderer(segments, bodyTranslations, customEmojiLink);
 
-  const translatedSnippet = snippet === undefined ? undefined : (translated[0] ?? '');
   const replyPrefix =
     input.reply !== undefined && translatedSnippet !== undefined
       ? buildReplyPrefix({ ...input.reply, snippet: translatedSnippet })

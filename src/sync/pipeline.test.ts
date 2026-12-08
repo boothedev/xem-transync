@@ -236,7 +236,7 @@ describe('buildSyncedParts chunking', () => {
       languages: NO_LANGUAGES,
       async translate(segments, from, to) {
         calls.push({ segments, from, to });
-        return ['Bonjour ', ' le monde ', 'secret'];
+        return ['Bonjour', 'le monde', 'secret'];
       },
     };
 
@@ -252,7 +252,7 @@ describe('buildSyncedParts chunking', () => {
       provider,
     );
 
-    expect(calls).toEqual([{ segments: ['Hello ', ' world ', 'spoiled'], from: 'en', to: 'fr' }]);
+    expect(calls).toEqual([{ segments: ['Hello', 'world', 'spoiled'], from: 'en', to: 'fr' }]);
     expect(result.chunks).toEqual(['Bonjour `code` le monde ||secret||']);
   });
 
@@ -334,6 +334,94 @@ describe('buildSyncedParts chunking', () => {
     expect(result.chunks).toEqual([
       '> <@111> [see \\[this\\] \\\\ now](https://discord.com/channels/999/222/333)\n',
     ]);
+  });
+});
+
+describe('whitespace preservation around translated segments', () => {
+  /** Azure/Google/DeepL commonly trim boundary whitespace. */
+  const trimmingProvider: TranslationProvider = {
+    name: 'trimming',
+    languages: NO_LANGUAGES,
+    async translate(segments) {
+      return segments.map((segment) => segment.trim());
+    },
+  };
+
+  it('keeps both spaces around an emoji token between words', async () => {
+    const result = await buildSyncedParts(
+      {
+        content: 'hello <:ded:1> world',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      trimmingProvider,
+    );
+
+    expect(result.chunks).toEqual([
+      'hello [:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48) world',
+    ]);
+  });
+
+  it('keeps newlines adjacent to tokens intact', async () => {
+    const result = await buildSyncedParts(
+      {
+        content: 'first\n<:ded:1>\nsecond',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      trimmingProvider,
+    );
+
+    expect(result.chunks).toEqual([
+      'first\n[:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48)\nsecond',
+    ]);
+  });
+
+  it('leaves a same-language message byte-for-byte unchanged', async () => {
+    const content = '  hi <@123> there  ';
+    const result = await withEcho({
+      content,
+      attachments: [],
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([content]);
+  });
+
+  it('keeps whitespace-only segments verbatim and sends only non-blank cores', async () => {
+    const batches: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'recording',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        batches.push([...segments]);
+        return [...segments];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'hello \n <@123>',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(batches).toEqual([['hello']]);
+    expect(result.chunks).toEqual(['hello \n <@123>']);
   });
 });
 
