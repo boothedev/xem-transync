@@ -22,7 +22,7 @@ import {
   upsertChannel,
   type Group,
 } from '../db/index.js';
-import { languages } from '../translate/languages.js';
+import type { TranslationProvider } from '../translate/provider.js';
 import { deleteChannelWebhook } from './webhooks.js';
 
 const syncCommand = new SlashCommandBuilder()
@@ -125,16 +125,41 @@ export const COMMANDS: ApplicationCommandDataResolvable[] = [syncCommand.toJSON(
 
 const MAX_EMBED_FIELDS = 25;
 
-const canonicalLanguages = new Map(
-  [...languages.keys()].map((code) => [code.toLowerCase(), code]),
-);
-
-function resolveLanguage(input: string): string | undefined {
+/**
+ * Resolves typed input to a canonical language code, matching exactly first and
+ * then case-insensitively. Returns undefined when the provider has no such code.
+ */
+export function resolveLanguageCode(
+  input: string,
+  languages: ReadonlyMap<string, string>,
+): string | undefined {
   if (languages.has(input)) return input;
-  return canonicalLanguages.get(input.toLowerCase());
+
+  const query = input.toLowerCase();
+  for (const code of languages.keys()) {
+    if (code.toLowerCase() === query) return code;
+  }
+  return undefined;
 }
 
-function languageLabel(code: string): string {
+/** Case-insensitive prefix filter over codes and display names, capped at 25. */
+export function languageChoices(
+  languages: ReadonlyMap<string, string>,
+  typed: string,
+): Array<{ name: string; value: string }> {
+  const query = typed.toLowerCase();
+  const choices: Array<{ name: string; value: string }> = [];
+
+  for (const [code, name] of languages) {
+    if (code.toLowerCase().startsWith(query) || name.toLowerCase().startsWith(query)) {
+      choices.push({ name: `${name}/${code}`, value: code });
+      if (choices.length === 25) break;
+    }
+  }
+  return choices;
+}
+
+function languageLabel(code: string, languages: ReadonlyMap<string, string>): string {
   const name = languages.get(code);
   return name === undefined ? code : `${name}/${code}`;
 }
@@ -151,21 +176,16 @@ export function groupChoices(
     .map((group) => ({ name: group.name, value: group.name }));
 }
 
-async function handleAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
+async function handleAutocomplete(
+  interaction: AutocompleteInteraction,
+  provider: TranslationProvider,
+): Promise<void> {
   if (interaction.commandName !== 'sync') return;
 
   const focused = interaction.options.getFocused(true);
 
   if (focused.name === 'language') {
-    const query = String(focused.value).toLowerCase();
-    const choices = [...languages.entries()]
-      .filter(
-        ([code, name]) =>
-          code.toLowerCase().startsWith(query) || name.toLowerCase().startsWith(query),
-      )
-      .slice(0, 25)
-      .map(([code, name]) => ({ name: `${name} (${code})`, value: code }));
-    await interaction.respond(choices);
+    await interaction.respond(languageChoices(provider.languages, String(focused.value)));
     return;
   }
 
@@ -252,7 +272,10 @@ async function handleRename(interaction: ChatInputCommandInteraction<'cached'>):
   });
 }
 
-async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
+async function handleBind(
+  interaction: ChatInputCommandInteraction<'cached'>,
+  provider: TranslationProvider,
+): Promise<void> {
   const guild = interaction.guild;
   if (guild === null) return;
 
@@ -276,7 +299,10 @@ async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): P
     return;
   }
 
-  const language = resolveLanguage(interaction.options.getString('language', true));
+  const language = resolveLanguageCode(
+    interaction.options.getString('language', true),
+    provider.languages,
+  );
   if (language === undefined) {
     await interaction.reply({
       content: 'Unknown language code. Pick one from the autocomplete list.',
@@ -288,7 +314,7 @@ async function handleBind(interaction: ChatInputCommandInteraction<'cached'>): P
   upsertChannel(guild.id, channel.id, group.id, language);
 
   await interaction.reply({
-    content: `Bound #${channel.name} to group "${group.name}" (${languageLabel(language)}).`,
+    content: `Bound #${channel.name} to group "${group.name}" (${languageLabel(language, provider.languages)}).`,
     ephemeral: true,
   });
 }
@@ -337,7 +363,10 @@ async function handleDelete(interaction: ChatInputCommandInteraction<'cached'>):
   await interaction.editReply(`Deleted group "${group.name}".`);
 }
 
-async function handleList(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
+async function handleList(
+  interaction: ChatInputCommandInteraction<'cached'>,
+  provider: TranslationProvider,
+): Promise<void> {
   const guild = interaction.guild;
   if (guild === null) return;
 
@@ -362,7 +391,7 @@ async function handleList(interaction: ChatInputCommandInteraction<'cached'>): P
       const resolved =
         cached ?? (await guild.channels.fetch(channel.channel_id).catch(() => null));
       const name = resolved?.name ?? channel.channel_id;
-      const languageName = languages.get(channel.lang) ?? channel.lang;
+      const languageName = provider.languages.get(channel.lang) ?? channel.lang;
       lines.push(`#${name} — ${languageName} (${channel.lang})`);
     }
 
@@ -382,9 +411,12 @@ async function handleList(interaction: ChatInputCommandInteraction<'cached'>): P
   await interaction.editReply({ embeds: [embed] });
 }
 
-export async function handleInteraction(interaction: Interaction): Promise<void> {
+export async function handleInteraction(
+  interaction: Interaction,
+  provider: TranslationProvider,
+): Promise<void> {
   if (interaction.isAutocomplete()) {
-    await handleAutocomplete(interaction);
+    await handleAutocomplete(interaction, provider);
     return;
   }
 
@@ -404,7 +436,7 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
         await handleCreate(interaction);
         break;
       case 'bind':
-        await handleBind(interaction);
+        await handleBind(interaction, provider);
         break;
       case 'rename':
         await handleRename(interaction);
@@ -416,7 +448,7 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
         await handleDelete(interaction);
         break;
       case 'list':
-        await handleList(interaction);
+        await handleList(interaction, provider);
         break;
       default:
         break;

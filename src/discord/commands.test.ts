@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { COMMANDS, groupChoices } from './commands.js';
+import {
+  COMMANDS,
+  groupChoices,
+  languageChoices,
+  resolveLanguageCode,
+} from './commands.js';
 import type { Group } from '../db/index.js';
 
 interface CommandOption {
@@ -88,6 +93,59 @@ describe('sync command definition', () => {
     expect(option(unbind, 'channel')).toMatchObject({ type: 7, required: true });
     expect(option(deleteCommand, 'group')).toMatchObject({ type: 3, autocomplete: true });
     expect(list?.options ?? []).toEqual([]);
+  });
+});
+
+describe('resolveLanguageCode', () => {
+  const languages = new Map([
+    ['en', 'English'],
+    ['zh-Hans', 'Chinese Simplified'],
+    ['fr', 'French'],
+  ]);
+
+  it('returns an exact canonical key as-is', () => {
+    expect(resolveLanguageCode('zh-Hans', languages)).toBe('zh-Hans');
+  });
+
+  it('matches case-insensitively and returns the canonical key', () => {
+    expect(resolveLanguageCode('ZH-HANS', languages)).toBe('zh-Hans');
+    expect(resolveLanguageCode('En', languages)).toBe('en');
+  });
+
+  it('returns undefined for unknown languages', () => {
+    expect(resolveLanguageCode('xx', languages)).toBeUndefined();
+  });
+});
+
+describe('languageChoices', () => {
+  const languages = new Map([
+    ['en', 'English'],
+    ['fr', 'French'],
+    ['de', 'German'],
+    ['zh-Hans', 'Chinese Simplified'],
+  ]);
+
+  it('filters case-insensitively by code or display name and labels Name/code', () => {
+    expect(languageChoices(languages, 'GER')).toEqual([{ name: 'German/de', value: 'de' }]);
+    expect(languageChoices(languages, 'chi')).toEqual([
+      { name: 'Chinese Simplified/zh-Hans', value: 'zh-Hans' },
+    ]);
+  });
+
+  it('keeps the canonical stored key as the choice value', () => {
+    expect(languageChoices(languages, 'zh-hans')).toEqual([
+      { name: 'Chinese Simplified/zh-Hans', value: 'zh-Hans' },
+    ]);
+  });
+
+  it('caps choices at 25', () => {
+    const many = new Map(
+      Array.from({ length: 30 }, (_, index) => [`l${index}`, `Language ${index}`]),
+    );
+    const choices = languageChoices(many, 'l');
+
+    expect(choices).toHaveLength(25);
+    expect(choices[0]).toEqual({ name: 'Language 0/l0', value: 'l0' });
   });
 });
 

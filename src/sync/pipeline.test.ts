@@ -17,9 +17,13 @@ const REPLY_PREFIX = '> <@111> [snippet](https://discord.com/channels/999/222/33
 const PNG_FORMAT = 1;
 const GIF_FORMAT = 4;
 
+/** No language catalogue is needed by pipeline tests. */
+const NO_LANGUAGES: ReadonlyMap<string, string> = new Map();
+
 /** Identity provider for tests that do not exercise translation. */
 const echoProvider: TranslationProvider = {
   name: 'echo',
+  languages: NO_LANGUAGES,
   async translate(segments) {
     return [...segments];
   },
@@ -229,6 +233,7 @@ describe('buildSyncedParts chunking', () => {
     const calls: Array<{ segments: readonly string[]; from: string; to: string }> = [];
     const provider: TranslationProvider = {
       name: 'fake',
+      languages: NO_LANGUAGES,
       async translate(segments, from, to) {
         calls.push({ segments, from, to });
         return ['Bonjour ', ' le monde ', 'secret'];
@@ -255,6 +260,7 @@ describe('buildSyncedParts chunking', () => {
     const batches: string[][] = [];
     const provider: TranslationProvider = {
       name: 'fake',
+      languages: NO_LANGUAGES,
       async translate(segments) {
         batches.push([...segments]);
         return ['Bonjour', 'le monde'];
@@ -288,6 +294,7 @@ describe('buildSyncedParts chunking', () => {
   it('uses an injected provider for translation', async () => {
     const upperProvider: TranslationProvider = {
       name: 'upper',
+      languages: NO_LANGUAGES,
       async translate(segments) {
         return segments.map((segment) => segment.toUpperCase());
       },

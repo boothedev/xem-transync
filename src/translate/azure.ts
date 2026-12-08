@@ -1,3 +1,4 @@
+import { languages as azureLanguages } from './languages.js';
 import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
@@ -46,6 +47,7 @@ function parseTranslations(
 
 class AzureTranslationProvider implements TranslationProvider {
   readonly name = 'azure';
+  readonly languages = azureLanguages;
 
   constructor(private readonly options: AzureTranslationProviderOptions) {}
 

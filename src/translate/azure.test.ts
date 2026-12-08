@@ -31,6 +31,12 @@ describe('createAzureTranslationProvider', () => {
     expect(provider.name).toBe('azure');
   });
 
+  it('exposes the Azure language map with canonical keys preserved', () => {
+    expect(provider.languages.get('zh-Hans')).toBe('Chinese Simplified');
+    expect(provider.languages.get('zh-Hant')).toBe('Chinese Traditional');
+    expect(provider.languages.get('en')).toBe('English');
+  });
+
   it('sends one batched request with the required URL, headers and body', async () => {
     fetchMock.mockResolvedValueOnce(translations('Bonjour', 'Monde'));
 

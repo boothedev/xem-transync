@@ -18,7 +18,7 @@ const client = new Client({
 registerEventHandlers(client, translationProvider);
 
 client.on(Events.InteractionCreate, (interaction) => {
-  void handleInteraction(interaction).catch((error: unknown) =>
+  void handleInteraction(interaction, translationProvider).catch((error: unknown) =>
     console.error('interactionCreate handler failed:', error),
   );
 });

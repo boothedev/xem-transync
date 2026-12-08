@@ -8,5 +8,7 @@
  */
 export interface TranslationProvider {
   readonly name: string;
+  /** Canonical language code -> display name. translate() accepts these codes. */
+  readonly languages: ReadonlyMap<string, string>;
   translate(segments: readonly string[], from: string, to: string): Promise<string[]>;
 }
