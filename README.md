@@ -84,8 +84,8 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 - **Replies** become a blockquote of the referenced message: `> @referenced-author [translated quoted text](jump link to original message)`. The author is shown as a mention, the quoted text is flattened to plain text (mentions become `@user` / `#channel` / `@role` names, custom emoji become `:name:`, newlines become spaces), and the quote is a masked link to the real original message.
 - **Custom emojis** become clickable images: `[[emoji:<name>]](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)` — the visible label is bracketed and wrapped in the Markdown link; animated emoji use `.gif` (animation is preserved), static emoji use `.webp`. Emoji inside code stays literal.
 - **Stickers** become named links: `[[sticker:<name>]](https://cdn.discordapp.com/stickers/<id>.<png|gif>)`; Discord default stickers are ignored.
-- **Attachments** become links: `[[attachment:<filename>]](<cdn url>)`. Nothing is re-uploaded.
-- **Voice messages** become links: `[[voice:<m:ss>]](<cdn url>)`, using the duration when available and the filename otherwise. They are linked like other media, not transcribed.
+- **Attachments** become bare URLs (one per line), e.g. `https://cdn.discordapp.com/attachments/...`; Discord renders them as links. Nothing is re-uploaded.
+- **Voice messages** become bare URLs like any other attachment; they are not transcribed.
 - Spaces around translated inline emoji and links are preserved.
 - **Bot and webhook messages are ignored**, including the bot's own copies (loop prevention).
 - **Thread messages are not synced.**
