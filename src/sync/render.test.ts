@@ -58,12 +58,46 @@ describe('attachment URLs and sticker links', () => {
     ]);
   });
 
-  it('emits a voice message URL bare, with no voice label', () => {
+  it('strips signed query strings from attachment URLs, keeping the path intact', () => {
     expect(
       attachmentUrls([
-        { url: 'https://cdn.discordapp.com/attachments/1/voice-message.ogg' },
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/a.png?ex=6b183e1a&is=6b16ec9a&hm=18d',
+        },
       ]),
-    ).toEqual(['https://cdn.discordapp.com/attachments/1/voice-message.ogg']);
+    ).toEqual(['https://cdn.discordapp.com/attachments/1/a.png']);
+  });
+
+  it('leaves attachment URLs without a query string unchanged', () => {
+    expect(
+      attachmentUrls([
+        { url: 'https://cdn.discordapp.com/attachments/1/a%20b.png' },
+        { url: 'https://example.com/r.pdf' },
+        { url: '' },
+      ]),
+    ).toEqual([
+      'https://cdn.discordapp.com/attachments/1/a%20b.png',
+      'https://example.com/r.pdf',
+      '',
+    ]);
+  });
+
+  it('emits a voice message URL bare, with no voice label or query string', () => {
+    expect(
+      attachmentUrls([
+        {
+          url: 'https://cdn.discordapp.com/attachments/1202504489664385100/1579550032456056996/voice-message.ogg?ex=6b183e1a&is=6b16ec9a&hm=18d',
+        },
+      ]),
+    ).toEqual([
+      'https://cdn.discordapp.com/attachments/1202504489664385100/1579550032456056996/voice-message.ogg',
+    ]);
+  });
+
+  it('removes a trailing lone question mark', () => {
+    expect(
+      attachmentUrls([{ url: 'https://cdn.discordapp.com/attachments/1/a.png?' }]),
+    ).toEqual(['https://cdn.discordapp.com/attachments/1/a.png']);
   });
 
   it('drops Standard stickers and maps formats to extensions', () => {

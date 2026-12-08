@@ -30,9 +30,19 @@ export interface AttachmentUrlInput {
   url: string;
 }
 
-/** One bare URL per attachment, in input order; Discord auto-formats them. */
+/**
+ * One bare URL per attachment, in input order; Discord auto-formats them.
+ * Discord's CDN URLs carry expiring signature query parameters, so everything
+ * from the first `?` is dropped while the original scheme/host/path is kept.
+ */
 export function attachmentUrls(attachments: readonly AttachmentUrlInput[]): string[] {
-  return attachments.map((attachment) => attachment.url);
+  return attachments.map((attachment) => withoutQuery(attachment.url));
+}
+
+/** Drops the query string without re-encoding the path. */
+function withoutQuery(url: string): string {
+  const queryStart = url.indexOf('?');
+  return queryStart === -1 ? url : url.slice(0, queryStart);
 }
 
 export interface StickerLinkInput {

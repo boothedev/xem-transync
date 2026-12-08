@@ -146,7 +146,9 @@ describe('buildSyncedParts chunking', () => {
     const result = await withEcho({
       content: '',
       attachments: [
-        { url: ATTACHMENT },
+        {
+          url: 'https://cdn.discordapp.com/attachments/1/2/image.png?ex=6b183e1a&is=6b16ec9a&hm=18d',
+        },
         { url: 'https://example.com/file.txt' },
       ],
       stickers: [{ id: '55', name: 'crying cat', format: PNG_FORMAT }],
