@@ -28,17 +28,18 @@ describe('escapeLinkLabel', () => {
 });
 
 describe('customEmojiLink', () => {
-  it('turns static and animated custom emoji into clickable webp images', () => {
+  it('links static emoji as webp and animated emoji as gif', () => {
     expect(customEmojiLink('<:ded:1344108473654313020>')).toBe(
       '[:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
     );
     expect(customEmojiLink('<a:wave:42>')).toBe(
-      '[:wave:](https://cdn.discordapp.com/emojis/42.webp?size=48)',
+      '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     );
   });
 
   it('leaves code, mentions and other tokens verbatim', () => {
     expect(customEmojiLink('`<:ded:1>`')).toBe('`<:ded:1>`');
+    expect(customEmojiLink('`<a:wave:1>`')).toBe('`<a:wave:1>`');
     expect(customEmojiLink('<@123>')).toBe('<@123>');
     expect(customEmojiLink('https://example.com')).toBe('https://example.com');
   });

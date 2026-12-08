@@ -208,7 +208,7 @@ describe('buildSyncedParts chunking', () => {
 
     expect(result.chunks).toEqual([
       'hi [:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
-        '[:wave:](https://cdn.discordapp.com/emojis/42.webp?size=48)',
+        '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     ]);
   });
 

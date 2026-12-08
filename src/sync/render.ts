@@ -11,17 +11,19 @@ export function escapeLinkLabel(text: string): string {
   return text.replace(/[\\[\]]/g, (character) => `\\${character}`);
 }
 
-const CUSTOM_EMOJI_TOKEN = /^<a?:([\w~]+):(\d+)>$/;
+const CUSTOM_EMOJI_TOKEN = /^<(a?):([\w~]+):(\d+)>$/;
 
 /**
- * Renders one protected token. Custom emoji become clickable image links;
- * every other token (code, mentions, URLs, timestamps) stays verbatim.
+ * Renders one protected token. Custom emoji become clickable image links
+ * (GIF for animated, WebP for static); every other token (code, mentions, URLs,
+ * timestamps) stays verbatim.
  */
 export function customEmojiLink(token: string): string {
   const match = CUSTOM_EMOJI_TOKEN.exec(token);
   if (match === null) return token;
-  const [, name, id] = match;
-  return `[:${name}:](${EMOJI_CDN}/${id}.webp?size=48)`;
+  const [, animated, name, id] = match;
+  const extension = animated === 'a' ? 'gif' : 'webp';
+  return `[:${name}:](${EMOJI_CDN}/${id}.${extension}?size=48)`;
 }
 
 export interface AttachmentLinkInput {
