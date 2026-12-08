@@ -1,133 +1,10 @@
+import { GOOGLE_API_CODES, GOOGLE_LANGUAGE_CODES, languagesFor } from '../languages.js';
 import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://translation.googleapis.com/language/translate/v2';
 const MAX_BATCH_SIZE = 100;
 const PROVIDER_LABEL = 'Google Translate';
-
-/**
- * Canonical (lowercase) Google Cloud Translation languages.
- *
- * Source: https://cloud.google.com/translate/docs/languages
- * Keys are the codes stored by commands; translate() maps them to Google's API
- * spellings where the two differ.
- */
-const GOOGLE_LANGUAGES: ReadonlyMap<string, string> = new Map([
-  ['af', 'Afrikaans'],
-  ['sq', 'Albanian'],
-  ['am', 'Amharic'],
-  ['ar', 'Arabic'],
-  ['hy', 'Armenian'],
-  ['az', 'Azerbaijani'],
-  ['eu', 'Basque'],
-  ['be', 'Belarusian'],
-  ['bn', 'Bengali'],
-  ['bs', 'Bosnian'],
-  ['bg', 'Bulgarian'],
-  ['ca', 'Catalan'],
-  ['ceb', 'Cebuano'],
-  ['ny', 'Chichewa'],
-  ['zh-hans', 'Chinese Simplified'],
-  ['zh-hant', 'Chinese Traditional'],
-  ['co', 'Corsican'],
-  ['hr', 'Croatian'],
-  ['cs', 'Czech'],
-  ['da', 'Danish'],
-  ['nl', 'Dutch'],
-  ['en', 'English'],
-  ['eo', 'Esperanto'],
-  ['et', 'Estonian'],
-  ['tl', 'Filipino'],
-  ['fi', 'Finnish'],
-  ['fr', 'French'],
-  ['fy', 'Frisian'],
-  ['gl', 'Galician'],
-  ['ka', 'Georgian'],
-  ['de', 'German'],
-  ['el', 'Greek'],
-  ['gu', 'Gujarati'],
-  ['ht', 'Haitian Creole'],
-  ['ha', 'Hausa'],
-  ['haw', 'Hawaiian'],
-  ['he', 'Hebrew'],
-  ['hi', 'Hindi'],
-  ['hmn', 'Hmong'],
-  ['hu', 'Hungarian'],
-  ['is', 'Icelandic'],
-  ['ig', 'Igbo'],
-  ['id', 'Indonesian'],
-  ['ga', 'Irish'],
-  ['it', 'Italian'],
-  ['ja', 'Japanese'],
-  ['jw', 'Javanese'],
-  ['kn', 'Kannada'],
-  ['kk', 'Kazakh'],
-  ['km', 'Khmer'],
-  ['ko', 'Korean'],
-  ['ku', 'Kurdish'],
-  ['ky', 'Kyrgyz'],
-  ['lo', 'Lao'],
-  ['la', 'Latin'],
-  ['lv', 'Latvian'],
-  ['lt', 'Lithuanian'],
-  ['lb', 'Luxembourgish'],
-  ['mk', 'Macedonian'],
-  ['mg', 'Malagasy'],
-  ['ms', 'Malay'],
-  ['ml', 'Malayalam'],
-  ['mt', 'Maltese'],
-  ['mi', 'Maori'],
-  ['mr', 'Marathi'],
-  ['mn', 'Mongolian'],
-  ['my', 'Myanmar'],
-  ['ne', 'Nepali'],
-  ['no', 'Norwegian'],
-  ['or', 'Odia'],
-  ['ps', 'Pashto'],
-  ['fa', 'Persian'],
-  ['pl', 'Polish'],
-  ['pt', 'Portuguese'],
-  ['pa', 'Punjabi'],
-  ['ro', 'Romanian'],
-  ['ru', 'Russian'],
-  ['sm', 'Samoan'],
-  ['gd', 'Scots Gaelic'],
-  ['sr', 'Serbian'],
-  ['st', 'Sesotho'],
-  ['sn', 'Shona'],
-  ['sd', 'Sindhi'],
-  ['si', 'Sinhala'],
-  ['sk', 'Slovak'],
-  ['sl', 'Slovenian'],
-  ['so', 'Somali'],
-  ['es', 'Spanish'],
-  ['su', 'Sundanese'],
-  ['sw', 'Swahili'],
-  ['sv', 'Swedish'],
-  ['tg', 'Tajik'],
-  ['ta', 'Tamil'],
-  ['tt', 'Tatar'],
-  ['te', 'Telugu'],
-  ['th', 'Thai'],
-  ['tr', 'Turkish'],
-  ['tk', 'Turkmen'],
-  ['uk', 'Ukrainian'],
-  ['ur', 'Urdu'],
-  ['ug', 'Uyghur'],
-  ['uz', 'Uzbek'],
-  ['vi', 'Vietnamese'],
-  ['cy', 'Welsh'],
-  ['xh', 'Xhosa'],
-  ['yi', 'Yiddish'],
-  ['yo', 'Yoruba'],
-  ['zu', 'Zulu'],
-]);
-
-/** Canonical code -> Google API code, for the codes that differ. */
-const GOOGLE_API_CODES: Readonly<Record<string, string>> = {
-  'zh-hans': 'zh-CN',
-  'zh-hant': 'zh-TW',
-};
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
@@ -184,7 +61,7 @@ function parseTranslations(
 
 class GoogleTranslationProvider implements TranslationProvider {
   readonly name = 'google';
-  readonly languages = GOOGLE_LANGUAGES;
+  readonly languages = languagesFor(GOOGLE_LANGUAGE_CODES);
 
   constructor(private readonly options: { apiKey: string }) {}
 

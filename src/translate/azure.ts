@@ -1,5 +1,5 @@
+import { AZURE_API_CODES, AZURE_LANGUAGE_CODES, languagesFor } from '../languages.js';
 import { fetchWithRetry } from './http.js';
-import { languages as azureLanguages } from './languages.js';
 import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
@@ -38,7 +38,7 @@ function parseTranslations(
 
 class AzureTranslationProvider implements TranslationProvider {
   readonly name = 'azure';
-  readonly languages = azureLanguages;
+  readonly languages = languagesFor(AZURE_LANGUAGE_CODES);
 
   constructor(private readonly options: AzureTranslationProviderOptions) {}
 
@@ -65,7 +65,9 @@ class AzureTranslationProvider implements TranslationProvider {
     from: string,
     to: string,
   ): Promise<string[]> {
-    const url = `${TRANSLATE_URL}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+    const source = AZURE_API_CODES[from] ?? from;
+    const target = AZURE_API_CODES[to] ?? to;
+    const url = `${TRANSLATE_URL}&from=${encodeURIComponent(source)}&to=${encodeURIComponent(target)}`;
     const response = await fetchWithRetry(
       url,
       {

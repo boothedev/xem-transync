@@ -100,6 +100,24 @@ describe('createGoogleTranslationProvider', () => {
     expect(second).toMatchObject({ source: 'zh-TW', target: 'en' });
   });
 
+  it('maps Norwegian and Nyanja to their Google API codes', async () => {
+    fetchMock
+      .mockResolvedValueOnce(translations('Hei'))
+      .mockResolvedValueOnce(translations('Moni'));
+
+    await provider.translate(['Hello'], 'en', 'nb');
+    await provider.translate(['Hello'], 'en', 'nya');
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({
+      source: 'en',
+      target: 'no',
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))).toMatchObject({
+      source: 'en',
+      target: 'ny',
+    });
+  });
+
   it('maps the response array by index, not by content', async () => {
     fetchMock.mockResolvedValueOnce(translations('Zwei', 'Eins'));
 

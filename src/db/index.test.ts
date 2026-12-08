@@ -13,6 +13,7 @@ import {
   insertCopy,
   insertGroup,
   insertWebhook,
+  normalizeChannelLanguages,
   renameGroup,
   type NewCopy,
 } from './index.js';
@@ -118,5 +119,58 @@ describe('db writes and reads', () => {
     insertCopy(copy);
     expect(deleteCopiesInvolvingChannels(['chan-en'])).toBe(1);
     expect(getCopiesBySourceMessage('m1')).toEqual([]);
+  });
+});
+
+describe('language code migration', () => {
+  it('rewrites legacy channel language codes idempotently', () => {
+    const group = insertGroup('guild-1', 'group1');
+    const insertLegacy = db.prepare<[string, string, number, string]>(
+      'INSERT INTO channels (guild_id, channel_id, group_id, lang) VALUES (?, ?, ?, ?)',
+    );
+    const legacy: Array<[string, string]> = [
+      ['chan-hans', 'zh-Hans'],
+      ['chan-cn', 'zh-CN'],
+      ['chan-tw', 'zh-TW'],
+      ['chan-us', 'en-US'],
+      ['chan-br', 'pt-BR'],
+      ['chan-no', 'no'],
+      ['chan-iw', 'iw'],
+      ['chan-jw', 'jw'],
+      ['chan-tl', 'tl'],
+      ['chan-ny', 'ny'],
+      ['chan-mn', 'mn'],
+      ['chan-sr', 'sr'],
+      ['chan-unknown', 'xx-YY'],
+    ];
+    for (const [channelId, lang] of legacy) {
+      insertLegacy.run('guild-1', channelId, group.id, lang);
+    }
+
+    expect(normalizeChannelLanguages(db)).toBe(12);
+
+    const expected: Record<string, string> = {
+      'chan-hans': 'zh-hans',
+      'chan-cn': 'zh-hans',
+      'chan-tw': 'zh-hant',
+      'chan-us': 'en',
+      'chan-br': 'pt',
+      'chan-no': 'nb',
+      'chan-iw': 'he',
+      'chan-jw': 'jv',
+      'chan-tl': 'fil',
+      'chan-ny': 'nya',
+      'chan-mn': 'mn-cyrl',
+      'chan-sr': 'sr-cyrl',
+      'chan-unknown': 'xx-YY',
+    };
+    for (const [channelId, lang] of Object.entries(expected)) {
+      expect(getChannel(channelId)?.lang).toBe(lang);
+    }
+
+    expect(normalizeChannelLanguages(db)).toBe(0);
+    for (const [channelId, lang] of Object.entries(expected)) {
+      expect(getChannel(channelId)?.lang).toBe(lang);
+    }
   });
 });

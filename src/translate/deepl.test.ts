@@ -12,8 +12,7 @@ const REQUIRED_LANGUAGES = [
   'da',
   'de',
   'el',
-  'en-gb',
-  'en-us',
+  'en',
   'es',
   'et',
   'fi',
@@ -28,8 +27,7 @@ const REQUIRED_LANGUAGES = [
   'nb',
   'nl',
   'pl',
-  'pt-br',
-  'pt-pt',
+  'pt',
   'ro',
   'ru',
   'sk',
@@ -113,12 +111,20 @@ describe('createDeepLTranslationProvider', () => {
     );
   });
 
-  it('uppercases canonical codes for target_lang', async () => {
-    fetchMock.mockResolvedValueOnce(translations('你好'));
+  it('maps canonical codes to DeepL target_lang spellings', async () => {
+    fetchMock.mockImplementation(async () => translations('x'));
 
-    await provider.translate(['Hello'], 'en', 'zh-hant');
+    await provider.translate(['Hello'], 'de', 'en');
+    await provider.translate(['Hello'], 'de', 'pt');
+    await provider.translate(['Hello'], 'de', 'zh-hans');
+    await provider.translate(['Hello'], 'de', 'zh-hant');
+    await provider.translate(['Hello'], 'de', 'nb');
+    await provider.translate(['Hello'], 'de', 'fr');
 
-    expect(bodyParams(fetchMock.mock.calls[0]![1]).get('target_lang')).toBe('ZH-HANT');
+    const targets = fetchMock.mock.calls.map((call) =>
+      bodyParams(call[1]).get('target_lang'),
+    );
+    expect(targets).toEqual(['EN-US', 'PT-BR', 'ZH-HANS', 'ZH-HANT', 'NB', 'FR']);
   });
 
   it('maps the response array by index, not by content', async () => {
@@ -132,7 +138,7 @@ describe('createDeepLTranslationProvider', () => {
 
   it('does not call DeepL when source and target languages match', async () => {
     const input = ['unchanged', 'text'];
-    await expect(provider.translate(input, 'en-us', 'en-us')).resolves.toEqual(input);
+    await expect(provider.translate(input, 'en', 'en')).resolves.toEqual(input);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

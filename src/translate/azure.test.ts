@@ -31,10 +31,12 @@ describe('createAzureTranslationProvider', () => {
     expect(provider.name).toBe('azure');
   });
 
-  it('exposes the Azure language map with canonical keys preserved', () => {
-    expect(provider.languages.get('zh-Hans')).toBe('Chinese Simplified');
-    expect(provider.languages.get('zh-Hant')).toBe('Chinese Traditional');
+  it('exposes canonical language codes with shared display names', () => {
+    expect(provider.languages.get('zh-hans')).toBe('Chinese Simplified');
+    expect(provider.languages.get('zh-hant')).toBe('Chinese Traditional');
     expect(provider.languages.get('en')).toBe('English');
+    expect(provider.languages.get('pt')).toBe('Portuguese');
+    expect(provider.languages.get('nb')).toBe('Norwegian Bokmål');
   });
 
   it('sends one batched request with the required URL, headers and body', async () => {
@@ -53,6 +55,14 @@ describe('createAzureTranslationProvider', () => {
       'Content-Type': 'application/json',
     });
     expect(JSON.parse(String(init?.body))).toEqual([{ Text: 'Hello' }, { Text: 'World' }]);
+  });
+
+  it('maps canonical Chinese codes to Azure API spellings for source and target', async () => {
+    fetchMock.mockResolvedValueOnce(translations('你好'));
+
+    await provider.translate(['Hello'], 'zh-hans', 'zh-hant');
+
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('&from=zh-Hans&to=zh-Hant');
   });
 
   it('maps the response array by index, not by content', async () => {

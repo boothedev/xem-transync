@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
+import { normalizeLanguageCode } from '../languages.js';
 
 export interface Group {
   id: number;
@@ -69,12 +70,43 @@ CREATE INDEX IF NOT EXISTS idx_copies_target_message ON copies(target_message_id
 CREATE INDEX IF NOT EXISTS idx_channels_group ON channels(group_id);
 `;
 
+/**
+ * Rewrites every legacy `channels.lang` value to its canonical spelling.
+ *
+ * Idempotent: canonical rows are left alone, so running it again changes
+ * nothing. Returns the number of rows it rewrote.
+ */
+export function normalizeChannelLanguages(handle: Database.Database): number {
+  const rows = handle
+    .prepare<[], { channel_id: string; lang: string }>(
+      'SELECT channel_id, lang FROM channels',
+    )
+    .all();
+  const update = handle.prepare<[string, string]>(
+    'UPDATE channels SET lang = ? WHERE channel_id = ?',
+  );
+
+  let updated = 0;
+  const migrate = handle.transaction((entries: Array<{ channel_id: string; lang: string }>) => {
+    for (const row of entries) {
+      const normalized = normalizeLanguageCode(row.lang);
+      if (normalized !== row.lang) {
+        update.run(normalized, row.channel_id);
+        updated += 1;
+      }
+    }
+  });
+  migrate(rows);
+  return updated;
+}
+
 /** Opens (creating if needed) the SQLite database and installs the schema. */
 export function createDatabase(path: string): Database.Database {
   mkdirSync(dirname(path), { recursive: true });
   const handle = new Database(path);
   handle.pragma('foreign_keys = ON');
   handle.exec(SCHEMA);
+  normalizeChannelLanguages(handle);
   return handle;
 }
 
