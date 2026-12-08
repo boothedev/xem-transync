@@ -7,8 +7,6 @@ import {
 } from './pipeline.js';
 
 const ATTACHMENT = 'https://cdn.discordapp.com/attachments/1/2/image.png';
-const ATTACHMENT_NAME = 'image.png';
-const ATTACHMENT_LINE = `[[attachment:${ATTACHMENT_NAME}]](${ATTACHMENT})`;
 const STICKER = 'https://cdn.discordapp.com/stickers/55.png';
 const STICKER_LINE = `[[sticker:crying cat]](${STICKER})`;
 const REPLY_PREFIX = '> <@111> [snippet](https://discord.com/channels/999/222/333)\n';
@@ -41,7 +39,7 @@ describe('buildSyncedParts chunking', () => {
 
     const result = await withEcho({
       content: body,
-      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
+      attachments: [{ url: ATTACHMENT }],
       stickers: [],
       replyPrefix: REPLY_PREFIX,
       from: 'en',
@@ -53,7 +51,7 @@ describe('buildSyncedParts chunking', () => {
       expect(chunk.length).toBeLessThanOrEqual(2_000);
     }
     expect(result.chunks[0]!.startsWith(REPLY_PREFIX)).toBe(true);
-    expect(result.chunks[0]).toContain(ATTACHMENT_LINE);
+    expect(result.chunks[0]).toContain(ATTACHMENT);
     for (const paragraph of paragraphs) {
       expect(result.chunks.some((chunk) => chunk.includes(paragraph))).toBe(true);
     }
@@ -105,12 +103,12 @@ describe('buildSyncedParts chunking', () => {
   });
 
   it('does not append an empty chunk when a decorated body ends with a separator', async () => {
-    const firstLimit = 2_000 - REPLY_PREFIX.length - (`\n${ATTACHMENT_LINE}`).length;
+    const firstLimit = 2_000 - REPLY_PREFIX.length - (`\n${ATTACHMENT}`).length;
     const content = `${'b'.repeat(firstLimit)}\n`;
 
     const result = await withEcho({
       content,
-      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
+      attachments: [{ url: ATTACHMENT }],
       stickers: [],
       replyPrefix: REPLY_PREFIX,
       from: 'en',
@@ -119,7 +117,7 @@ describe('buildSyncedParts chunking', () => {
 
     expect(result.chunks).toHaveLength(1);
     expect(result.chunks[0]).toBe(
-      `${REPLY_PREFIX}${'b'.repeat(firstLimit)}\n${ATTACHMENT_LINE}`,
+      `${REPLY_PREFIX}${'b'.repeat(firstLimit)}\n${ATTACHMENT}`,
     );
     expect(result.chunks[0]!.length).toBe(2_000);
     expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
@@ -129,7 +127,7 @@ describe('buildSyncedParts chunking', () => {
     const body = 'w'.repeat(1_950);
     const result = await withEcho({
       content: body,
-      attachments: [{ name: ATTACHMENT_NAME, url: ATTACHMENT }],
+      attachments: [{ url: ATTACHMENT }],
       stickers: [],
       replyPrefix: REPLY_PREFIX,
       from: 'en',
@@ -137,19 +135,19 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks.length).toBe(2);
-    expect(result.chunks[0]).toBe(`${REPLY_PREFIX}${ATTACHMENT_LINE}`);
+    expect(result.chunks[0]).toBe(`${REPLY_PREFIX}${ATTACHMENT}`);
     expect(result.chunks[1]).toBe(body);
     for (const chunk of result.chunks) {
       expect(chunk.length).toBeLessThanOrEqual(2_000);
     }
   });
 
-  it('keeps an attachment/sticker-only message to a single chunk of named link lines', async () => {
+  it('keeps an attachment/sticker-only message to a single chunk of bare URLs then sticker links', async () => {
     const result = await withEcho({
       content: '',
       attachments: [
-        { name: ATTACHMENT_NAME, url: ATTACHMENT },
-        { name: 'file.txt', url: 'https://example.com/file.txt' },
+        { url: ATTACHMENT },
+        { url: 'https://example.com/file.txt' },
       ],
       stickers: [{ id: '55', name: 'crying cat', format: PNG_FORMAT }],
       replyPrefix: '',
@@ -158,7 +156,7 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      `[[attachment:${ATTACHMENT_NAME}]](${ATTACHMENT})\n[[attachment:file.txt]](https://example.com/file.txt)\n${STICKER_LINE}`,
+      `${ATTACHMENT}\nhttps://example.com/file.txt\n${STICKER_LINE}`,
     ]);
   });
 
@@ -181,21 +179,12 @@ describe('buildSyncedParts chunking', () => {
     ]);
   });
 
-  it('links voice message attachments by duration, falling back to the filename', async () => {
+  it('emits voice message attachments as bare URLs like any other attachment', async () => {
     const result = await withEcho({
       content: '',
       attachments: [
-        {
-          name: 'voice-message.ogg',
-          url: 'https://cdn.discordapp.com/attachments/1/voice.ogg',
-          voice: true,
-          duration: 4_503,
-        },
-        {
-          name: 'memo.ogg',
-          url: 'https://cdn.discordapp.com/attachments/1/memo.ogg',
-          voice: true,
-        },
+        { url: 'https://cdn.discordapp.com/attachments/1/voice.ogg' },
+        { url: 'https://cdn.discordapp.com/attachments/1/memo.ogg' },
       ],
       stickers: [],
       replyPrefix: '',
@@ -204,8 +193,8 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      '[[voice:75:03]](https://cdn.discordapp.com/attachments/1/voice.ogg)\n' +
-        '[[voice:memo.ogg]](https://cdn.discordapp.com/attachments/1/memo.ogg)',
+      'https://cdn.discordapp.com/attachments/1/voice.ogg\n' +
+        'https://cdn.discordapp.com/attachments/1/memo.ogg',
     ]);
   });
 

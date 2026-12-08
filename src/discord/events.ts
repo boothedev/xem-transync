@@ -1,6 +1,5 @@
 import {
   Events,
-  MessageFlags,
   MessageType,
   StickerType,
   type Client,
@@ -124,13 +123,10 @@ function syncedInput(
   to: string,
   reply: ResolvedReply | null,
 ): SyncedPartsInput {
-  const isVoiceMessage = message.flags.has(MessageFlags.IsVoiceMessage);
   const base = {
     content: message.content,
     attachments: [...message.attachments.values()].map((attachment) => ({
-      name: attachment.name,
       url: attachment.url,
-      ...(isVoiceMessage ? { voice: true, duration: attachment.duration } : {}),
     })),
     stickers: [...message.stickers.values()]
       .filter((sticker) => sticker.type !== StickerType.Standard)

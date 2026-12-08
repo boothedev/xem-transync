@@ -26,37 +26,13 @@ export function customEmojiLink(token: string): string {
   return `[[emoji:${name}]](${EMOJI_CDN}/${id}.${extension}?size=48)`;
 }
 
-export interface AttachmentLinkInput {
-  name: string;
+export interface AttachmentUrlInput {
   url: string;
-  /** Set for Discord voice messages; they are linked, never transcribed. */
-  voice?: boolean;
-  /** Voice message length in seconds when Discord provided it. */
-  duration?: number | null;
 }
 
-/** Formats a duration as `m:ss`; minutes are never capped (e.g. `75:03`). */
-export function formatDuration(seconds: number): string {
-  const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  const minutes = Math.floor(total / 60);
-  const remainder = total % 60;
-  return `${minutes}:${remainder.toString().padStart(2, '0')}`;
-}
-
-/** One masked link per attachment, in input order. */
-export function attachmentLinks(attachments: readonly AttachmentLinkInput[]): string[] {
-  return attachments.map((attachment) => {
-    let kind: string;
-    if (attachment.voice) {
-      kind =
-        attachment.duration === null || attachment.duration === undefined
-          ? `voice:${attachment.name}`
-          : `voice:${formatDuration(attachment.duration)}`;
-    } else {
-      kind = `attachment:${attachment.name}`;
-    }
-    return `[[${escapeLinkLabel(kind)}]](${attachment.url})`;
-  });
+/** One bare URL per attachment, in input order; Discord auto-formats them. */
+export function attachmentUrls(attachments: readonly AttachmentUrlInput[]): string[] {
+  return attachments.map((attachment) => attachment.url);
 }
 
 export interface StickerLinkInput {

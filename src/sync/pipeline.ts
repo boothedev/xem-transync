@@ -1,4 +1,4 @@
-import { attachmentLinks, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
+import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
 import type { TranslationProvider } from '../translate/provider.js';
 import { reassembleWithRenderer, tokenize, type Segment } from './tokenize.js';
 
@@ -13,12 +13,7 @@ export interface ReplyQuoteInput {
 }
 
 export interface SyncedAttachment {
-  name: string;
   url: string;
-  /** Set when the source message is a voice message. */
-  voice?: boolean;
-  /** Voice message length in seconds when available. */
-  duration?: number | null;
 }
 
 export interface SyncedSticker {
@@ -193,8 +188,8 @@ async function translateParts(
 }
 
 /**
- * Builds the translated body plus attachment/sticker links and chunk layout for
- * one target channel. Pure apart from the injected provider call.
+ * Builds the translated body plus attachment URLs and sticker links for one
+ * target channel. Pure apart from the injected provider call.
  */
 export async function buildSyncedParts(
   input: SyncedPartsInput,
@@ -203,7 +198,7 @@ export async function buildSyncedParts(
   const { body, replyPrefix } = await translateParts(input, provider);
 
   const linkLines = [
-    ...attachmentLinks(input.attachments),
+    ...attachmentUrls(input.attachments),
     ...stickerLinks(input.stickers),
   ];
   const linkList = linkLines.join('\n');
