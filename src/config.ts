@@ -9,6 +9,7 @@ export interface Config {
   readonly translatorProvider: string;
   readonly azureTranslatorKey: string;
   readonly azureTranslatorRegion: string;
+  readonly googleTranslateApiKey: string;
   readonly dbPath: string;
 }
 
@@ -53,10 +54,12 @@ const selectedTranslatorProvider = translatorProvider();
 export const config: Config = {
   discordToken: required('DISCORD_TOKEN'),
   translatorProvider: selectedTranslatorProvider,
-  // Credentials only matter for providers that need them; Azure is the only one today.
+  // Credentials only matter for the selected provider.
   azureTranslatorKey:
     selectedTranslatorProvider === 'azure' ? required('AZURE_TRANSLATOR_KEY') : '',
   azureTranslatorRegion:
     selectedTranslatorProvider === 'azure' ? required('AZURE_TRANSLATOR_REGION') : '',
+  googleTranslateApiKey:
+    selectedTranslatorProvider === 'google' ? required('GOOGLE_TRANSLATE_API_KEY') : '',
   dbPath: process.env.DB_PATH ?? DEFAULT_DB_PATH,
 };

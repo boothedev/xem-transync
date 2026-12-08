@@ -7,6 +7,7 @@ const baseConfig: Config = {
   translatorProvider: 'azure',
   azureTranslatorKey: 'test-azure-key',
   azureTranslatorRegion: 'test-azure-region',
+  googleTranslateApiKey: 'test-google-key',
   dbPath: ':memory:',
 };
 
@@ -18,13 +19,21 @@ describe('createTranslationProvider', () => {
     expect(typeof provider.translate).toBe('function');
   });
 
-  it('throws for an unknown provider, naming it and the supported providers', () => {
-    expect(() =>
-      createTranslationProvider({ ...baseConfig, translatorProvider: 'deepl' }),
-    ).toThrow(/deepl.*azure/);
+  it('builds a google provider for the google setting', () => {
+    const provider = createTranslationProvider({ ...baseConfig, translatorProvider: 'google' });
+
+    expect(provider.name).toBe('google');
+    expect(typeof provider.translate).toBe('function');
   });
 
-  it('lists azure as a supported provider', () => {
+  it('throws for an unknown provider, naming it and the supported providers', () => {
+    expect(() =>
+      createTranslationProvider({ ...baseConfig, translatorProvider: 'bogus' }),
+    ).toThrow(/bogus.*azure.*google/);
+  });
+
+  it('lists azure and google as supported providers', () => {
     expect(SUPPORTED_TRANSLATOR_PROVIDERS).toContain('azure');
+    expect(SUPPORTED_TRANSLATOR_PROVIDERS).toContain('google');
   });
 });

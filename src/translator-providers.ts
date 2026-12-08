@@ -4,7 +4,7 @@
  * Kept outside `src/translate/` so `config.ts` can validate the setting without
  * importing the translation module (which imports `Config`).
  */
-export const SUPPORTED_TRANSLATOR_PROVIDERS = ['azure'] as const;
+export const SUPPORTED_TRANSLATOR_PROVIDERS = ['azure', 'google'] as const;
 
 export type TranslatorProviderName = (typeof SUPPORTED_TRANSLATOR_PROVIDERS)[number];
 

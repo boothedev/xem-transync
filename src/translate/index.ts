@@ -1,6 +1,7 @@
 import type { Config } from '../config.js';
 import { SUPPORTED_TRANSLATOR_PROVIDERS } from '../translator-providers.js';
 import { createAzureTranslationProvider } from './azure.js';
+import { createGoogleTranslationProvider } from './google.js';
 import type { TranslationProvider } from './provider.js';
 
 export { SUPPORTED_TRANSLATOR_PROVIDERS };
@@ -13,6 +14,8 @@ export function createTranslationProvider(config: Config): TranslationProvider {
         key: config.azureTranslatorKey,
         region: config.azureTranslatorRegion,
       });
+    case 'google':
+      return createGoogleTranslationProvider({ apiKey: config.googleTranslateApiKey });
     default:
       throw new Error(
         `Unsupported translator provider: "${config.translatorProvider}". ` +
