@@ -8,6 +8,7 @@ const baseConfig: Config = {
   azureTranslatorKey: 'test-azure-key',
   azureTranslatorRegion: 'test-azure-region',
   googleTranslateApiKey: 'test-google-key',
+  deeplAuthKey: 'test-deepl-key',
   dbPath: ':memory:',
 };
 
@@ -26,14 +27,22 @@ describe('createTranslationProvider', () => {
     expect(typeof provider.translate).toBe('function');
   });
 
+  it('builds a deepl provider for the deepl setting', () => {
+    const provider = createTranslationProvider({ ...baseConfig, translatorProvider: 'deepl' });
+
+    expect(provider.name).toBe('deepl');
+    expect(typeof provider.translate).toBe('function');
+  });
+
   it('throws for an unknown provider, naming it and the supported providers', () => {
     expect(() =>
       createTranslationProvider({ ...baseConfig, translatorProvider: 'bogus' }),
-    ).toThrow(/bogus.*azure.*google/);
+    ).toThrow(/bogus.*azure.*google.*deepl/);
   });
 
-  it('lists azure and google as supported providers', () => {
+  it('lists azure, google and deepl as supported providers', () => {
     expect(SUPPORTED_TRANSLATOR_PROVIDERS).toContain('azure');
     expect(SUPPORTED_TRANSLATOR_PROVIDERS).toContain('google');
+    expect(SUPPORTED_TRANSLATOR_PROVIDERS).toContain('deepl');
   });
 });

@@ -10,6 +10,7 @@ export interface Config {
   readonly azureTranslatorKey: string;
   readonly azureTranslatorRegion: string;
   readonly googleTranslateApiKey: string;
+  readonly deeplAuthKey: string;
   readonly dbPath: string;
 }
 
@@ -61,5 +62,7 @@ export const config: Config = {
     selectedTranslatorProvider === 'azure' ? required('AZURE_TRANSLATOR_REGION') : '',
   googleTranslateApiKey:
     selectedTranslatorProvider === 'google' ? required('GOOGLE_TRANSLATE_API_KEY') : '',
+  deeplAuthKey:
+    selectedTranslatorProvider === 'deepl' ? required('DEEPL_AUTH_KEY') : '',
   dbPath: process.env.DB_PATH ?? DEFAULT_DB_PATH,
 };

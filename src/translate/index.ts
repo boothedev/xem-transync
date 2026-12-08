@@ -1,6 +1,7 @@
 import type { Config } from '../config.js';
 import { SUPPORTED_TRANSLATOR_PROVIDERS } from '../translator-providers.js';
 import { createAzureTranslationProvider } from './azure.js';
+import { createDeepLTranslationProvider } from './deepl.js';
 import { createGoogleTranslationProvider } from './google.js';
 import type { TranslationProvider } from './provider.js';
 
@@ -16,6 +17,8 @@ export function createTranslationProvider(config: Config): TranslationProvider {
       });
     case 'google':
       return createGoogleTranslationProvider({ apiKey: config.googleTranslateApiKey });
+    case 'deepl':
+      return createDeepLTranslationProvider({ authKey: config.deeplAuthKey });
     default:
       throw new Error(
         `Unsupported translator provider: "${config.translatorProvider}". ` +
