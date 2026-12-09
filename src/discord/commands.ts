@@ -1,5 +1,6 @@
 import {
   ChannelType,
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ApplicationCommandDataResolvable,
@@ -206,7 +207,7 @@ async function handleCreate(interaction: ChatInputCommandInteraction<'cached'>):
   if (groupName.length === 0 || groupName.length > 32) {
     await interaction.reply({
       content: 'Group name must be 1-32 characters.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -214,7 +215,7 @@ async function handleCreate(interaction: ChatInputCommandInteraction<'cached'>):
   if (getGroupByName(guild.id, groupName) !== undefined) {
     await interaction.reply({
       content: `Group "${groupName}" already exists.`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -222,7 +223,7 @@ async function handleCreate(interaction: ChatInputCommandInteraction<'cached'>):
   insertGroup(guild.id, groupName);
   await interaction.reply({
     content: `Created group "${groupName}".`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -236,21 +237,21 @@ async function handleRename(interaction: ChatInputCommandInteraction<'cached'>):
   if (newName.length === 0 || newName.length > 32) {
     await interaction.reply({
       content: 'New group name must be 1-32 characters.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
   const group = getGroupByName(guild.id, oldName);
   if (group === undefined) {
-    await interaction.reply({ content: `No group named "${oldName}".`, ephemeral: true });
+    await interaction.reply({ content: `No group named "${oldName}".`, flags: MessageFlags.Ephemeral });
     return;
   }
 
   if (group.name === newName) {
     await interaction.reply({
       content: `Renamed group "${group.name}" to "${newName}".`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -259,7 +260,7 @@ async function handleRename(interaction: ChatInputCommandInteraction<'cached'>):
   if (conflict !== undefined && conflict.id !== group.id) {
     await interaction.reply({
       content: `A group named "${newName}" already exists.`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -267,7 +268,7 @@ async function handleRename(interaction: ChatInputCommandInteraction<'cached'>):
   renameGroup(group.id, newName);
   await interaction.reply({
     content: `Renamed group "${group.name}" to "${newName}".`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -285,7 +286,7 @@ async function handleBind(
 
   const groupName = interaction.options.getString('group', true).trim();
   if (groupName.length === 0) {
-    await interaction.reply({ content: 'Group name cannot be empty.', ephemeral: true });
+    await interaction.reply({ content: 'Group name cannot be empty.', flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -293,7 +294,7 @@ async function handleBind(
   if (group === undefined) {
     await interaction.reply({
       content: `No group named "${groupName}". Create it with /sync create first.`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -305,7 +306,7 @@ async function handleBind(
   if (language === undefined) {
     await interaction.reply({
       content: 'Unknown language code. Pick one from the autocomplete list.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -314,7 +315,7 @@ async function handleBind(
 
   await interaction.reply({
     content: `Bound #${channel.name} to group "${group.name}" (${languageLabel(language, provider.languages)}).`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 }
 
@@ -329,11 +330,11 @@ async function handleUnbind(interaction: ChatInputCommandInteraction<'cached'>):
   const binding = getChannel(channel.id);
 
   if (binding === undefined) {
-    await interaction.reply({ content: `#${channel.name} is not bound.`, ephemeral: true });
+    await interaction.reply({ content: `#${channel.name} is not bound.`, flags: MessageFlags.Ephemeral });
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   deleteChannel(channel.id);
   await deleteChannelWebhook(guild, channel.id);
   deleteCopiesByChannel(channel.id);
@@ -348,11 +349,11 @@ async function handleDelete(interaction: ChatInputCommandInteraction<'cached'>):
   const group = getGroupByName(guild.id, groupName);
 
   if (group === undefined) {
-    await interaction.reply({ content: `No group named "${groupName}".`, ephemeral: true });
+    await interaction.reply({ content: `No group named "${groupName}".`, flags: MessageFlags.Ephemeral });
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const channels = getGroupChannels(group.id);
   for (const channel of channels) {
     await deleteChannelWebhook(guild, channel.channel_id);
@@ -371,11 +372,11 @@ async function handleList(
 
   const groups = getGroupsByGuild(guild.id);
   if (groups.length === 0) {
-    await interaction.reply({ content: 'No groups yet.', ephemeral: true });
+    await interaction.reply({ content: 'No groups yet.', flags: MessageFlags.Ephemeral });
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const groupsToResolve =
     groups.length > MAX_EMBED_FIELDS ? groups.slice(0, MAX_EMBED_FIELDS - 1) : groups;
@@ -414,7 +415,7 @@ export async function handleInteraction(
   if (!interaction.inCachedGuild()) {
     await interaction.reply({
       content: 'This command only works in a server.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -450,7 +451,7 @@ export async function handleInteraction(
       } else {
         await interaction.reply({
           content: 'Something went wrong. Please try again.',
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
     } catch (replyError) {

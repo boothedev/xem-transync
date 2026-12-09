@@ -1,4 +1,4 @@
-import type { ChatInputCommandInteraction, Guild } from 'discord.js';
+import { MessageFlags, type ChatInputCommandInteraction, type Guild } from 'discord.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const wh = vi.hoisted(() => ({
@@ -106,14 +106,14 @@ describe('/sync create', () => {
     expect(getGroupByName('guild-1', 'team')?.name).toBe('team');
     expect(first.reply).toHaveBeenCalledWith({
       content: 'Created group "team".',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     const duplicate = interaction({ subcommand: 'create', strings: { group: 'team' } });
     await handleInteraction(duplicate.value, provider);
     expect(duplicate.reply).toHaveBeenCalledWith({
       content: 'Group "team" already exists.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   });
 });
@@ -160,7 +160,7 @@ describe('/sync bind', () => {
     expect(getChannel(channel.id)).toMatchObject({ group_id: second.id, lang: 'fr' });
     expect(bind.reply).toHaveBeenCalledWith({
       content: 'Bound #general to group "second" (French/fr).',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   });
 });
@@ -217,7 +217,7 @@ describe('/sync list', () => {
     const list = interaction({ subcommand: 'list' });
     await handleInteraction(list.value, provider);
 
-    expect(list.reply).toHaveBeenCalledWith({ content: 'No groups yet.', ephemeral: true });
+    expect(list.reply).toHaveBeenCalledWith({ content: 'No groups yet.', flags: MessageFlags.Ephemeral });
   });
 
   it('builds a budgeted embed for a large group list', async () => {
@@ -285,7 +285,7 @@ describe('autocomplete and guild checks', () => {
     await handleInteraction(dm.value, provider);
     expect(dm.reply).toHaveBeenCalledWith({
       content: 'This command only works in a server.',
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   });
 });
