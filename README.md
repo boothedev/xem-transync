@@ -81,8 +81,9 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 - Every message posted in a bound channel is translated to the language of each other channel in its group and reposted there by a per-channel webhook, using the original author's display name and avatar.
 - **Edits** update the copies; **deletes** remove them.
-- **Replies** become a blockquote of the referenced message: `> @referenced-author [translated quoted text](jump link to original message)`. The author is shown as a mention, the quoted text is flattened to plain text (mentions become `@user` / `#channel` / `@role` names, custom emoji become `:name:`, newlines become spaces), and the quote is a masked link to the real original message.
+- **Replies** become a blockquote of the referenced message: `> @referenced-author [translated quoted text](jump link to original message)`. The author is shown as a mention, the quoted text is flattened to plain text (mentions become `@user` / `#channel` / `@role` names, custom emoji become `:name:`, spoiler `||` markers are removed, newlines become spaces), and the quote is a masked link to the real original message.
 - **Custom emojis** become clickable images: `[[emoji:<name>]](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)` — the visible label is bracketed and wrapped in the Markdown link; animated emoji use `.gif` (animation is preserved), static emoji use `.webp`. Emoji inside code stays literal.
+- **Spoilers** are flattened: the `||...||` markers are dropped and the inner text is translated inline as ordinary text (`I love you||r sister|| so much` → `I love your sister so much`).
 - **Stickers** become named links: `[[sticker:<name>]](https://cdn.discordapp.com/stickers/<id>.<png|gif>)`; Discord default stickers are ignored.
 - **Attachments** become bare URLs (one per line), e.g. `https://cdn.discordapp.com/attachments/...`; Discord renders them as links. Nothing is re-uploaded.
 - **Voice messages** become bare URLs like any other attachment; they are not transcribed.
@@ -104,7 +105,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 ## Architecture
 
-TypeScript + discord.js v14. Persistence uses **better-sqlite3** with `groups`, `channels`, `webhooks`, and `copies` tables — `copies` maps each source message to the webhook message IDs it produced, enabling edit/delete/reply propagation. Translation goes through a swappable `TranslationProvider` interface; built-in providers are **Azure Translator**, **Google Cloud Translation**, and **DeepL** (see below). Messages are tokenized so code blocks, mentions, emojis, timestamps, and URLs pass through untranslated. Copies are reposted as webhook messages, one webhook per channel, created lazily.
+TypeScript + discord.js v14. Persistence uses **better-sqlite3** with `groups`, `channels`, `webhooks`, and `copies` tables — `copies` maps each source message to the webhook message IDs it produced, enabling edit/delete/reply propagation. Translation goes through a swappable `TranslationProvider` interface; built-in providers are **Azure Translator**, **Google Cloud Translation**, and **DeepL** (see below). Each synced message's body is converted into a single template in which protected spans — fenced and inline code, custom emoji, user/role/channel mentions, timestamps, and URLs — become `{token:N}` placeholders; the template (plus the reply snippet, when present) is sent to the provider in one request per target. After translation the placeholders are restored: custom emoji as the bracketed image links above, and code, mentions, timestamps, and URLs verbatim. For example, `hey <@12321321>, how are you doing <:pikahi:12312343>?` becomes the template `hey {token:0}, how are you doing {token:1}?`. Copies are reposted as webhook messages, one webhook per channel, created lazily.
 
 ### Translation providers
 
