@@ -6,6 +6,18 @@ import {
   type Webhook,
 } from 'discord.js';
 import { deleteWebhook, getWebhook, upsertWebhook } from '../db/index.js';
+import {
+  isBenignWebhookCleanupError,
+  isUnknownWebhookError,
+} from './webhook-errors.js';
+
+export {
+  isBenignWebhookCleanupError,
+  isGoneError,
+  isUnknownChannelError,
+  isUnknownMessageError,
+  isUnknownWebhookError,
+} from './webhook-errors.js';
 
 export const WEBHOOK_NAME = 'Xem Translator';
 
@@ -17,17 +29,17 @@ interface WebhookEntry {
 }
 
 const webhookCache = new Map<string, WebhookEntry>();
+const webhookInFlight = new Map<string, Promise<WebhookClient>>();
+
+/** Clears the in-process client/cache state (used by tests and on explicit reset). */
+export function clearWebhookCache(): void {
+  webhookCache.clear();
+  webhookInFlight.clear();
+}
 
 /** Discord rejects webhook usernames containing these substrings. */
 export function sanitizeUsername(username: string): string {
   return username.replace(/clyde/gi, '•').replace(/discord/gi, '•');
-}
-
-/** True for "Unknown Webhook" (10015) or any HTTP 404. */
-export function isUnknownWebhookError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const { code, status } = error as { code?: unknown; status?: unknown };
-  return code === 10_015 || status === 404;
 }
 
 function remember(channelId: string, webhook: { id: string; token: string }, guild?: Guild): WebhookClient {
@@ -57,14 +69,16 @@ function storedEntry(channelId: string): WebhookEntry {
   return entry;
 }
 
-/**
- * Returns a webhook client for a channel, reusing the bot's existing webhook
- * when possible and creating one otherwise. The id/token are persisted.
- */
-export async function ensureWebhook(guild: Guild, channelId: string): Promise<WebhookClient> {
-  const cached = webhookCache.get(channelId);
-  if (cached) return cached.client;
+function reusableWebhook(webhooks: readonly Webhook[], botId: string): Webhook | undefined {
+  return webhooks.find(
+    (webhook: Webhook) =>
+      webhook.applicationId === botId &&
+      webhook.name === WEBHOOK_NAME &&
+      Boolean(webhook.token),
+  );
+}
 
+async function openWebhook(guild: Guild, channelId: string): Promise<WebhookClient> {
   const row = getWebhook(channelId);
   if (row !== undefined) {
     return remember(channelId, { id: row.webhook_id, token: row.webhook_token }, guild);
@@ -83,11 +97,9 @@ export async function ensureWebhook(guild: Guild, channelId: string): Promise<We
 
   const webhookChannel = channel as unknown as WebhookCapableChannel;
   const existing = await webhookChannel.fetchWebhooks();
-  const reusable = existing.find(
-    (webhook: Webhook) =>
-      webhook.applicationId === guild.client.user.id && Boolean(webhook.token),
-  );
-  const webhook = reusable ?? (await webhookChannel.createWebhook({ name: WEBHOOK_NAME }));
+  const webhook =
+    reusableWebhook([...existing.values()], guild.client.user.id) ??
+    (await webhookChannel.createWebhook({ name: WEBHOOK_NAME }));
 
   if (!webhook.token) {
     throw new Error(`Discord did not return a token for the webhook in channel ${channelId}`);
@@ -95,6 +107,31 @@ export async function ensureWebhook(guild: Guild, channelId: string): Promise<We
 
   upsertWebhook(channelId, webhook.id, webhook.token);
   return remember(channelId, { id: webhook.id, token: webhook.token }, guild);
+}
+
+/**
+ * Returns a webhook client for a channel, reusing the bot's existing
+ * `WEBHOOK_NAME` webhook when possible and creating one otherwise. Concurrent
+ * calls for the same channel share one creation, so only one webhook (and one
+ * stored token) exists even for simultaneous first messages.
+ */
+export function ensureWebhook(guild: Guild, channelId: string): Promise<WebhookClient> {
+  const cached = webhookCache.get(channelId);
+  if (cached) return Promise.resolve(cached.client);
+
+  const pending = webhookInFlight.get(channelId);
+  if (pending) return pending;
+
+  const creation = openWebhook(guild, channelId);
+  webhookInFlight.set(channelId, creation);
+
+  void creation
+    .finally(() => {
+      if (webhookInFlight.get(channelId) === creation) webhookInFlight.delete(channelId);
+    })
+    .catch(() => undefined);
+
+  return creation;
 }
 
 async function withWebhookRetry<T>(
@@ -117,16 +154,20 @@ async function withWebhookRetry<T>(
   }
 }
 
+export type SentChunkRecorder = (messageId: string) => void;
+
 /**
  * Sends chunks sequentially through a channel's webhook, returning their ids in
- * order. `ensureWebhook` must have run for the channel at least once this
- * process (it is called by the event handlers before sending).
+ * order. `onSent` runs immediately after each successful send so callers can
+ * persist a copy row before a later chunk fails. `ensureWebhook` must have run
+ * for the channel at least once this process.
  */
 export async function send(
   channelId: string,
   chunks: readonly string[],
   username: string,
   avatarUrl: string,
+  onSent?: SentChunkRecorder,
 ): Promise<string[]> {
   const sanitized = sanitizeUsername(username);
   const messageIds: string[] = [];
@@ -141,6 +182,7 @@ export async function send(
       }),
     );
     messageIds.push(message.id);
+    onSent?.(message.id);
   }
 
   return messageIds;
@@ -174,8 +216,9 @@ export async function deleteCopy(
 }
 
 /**
- * Best-effort removal of the bot's webhook in a channel (unbind/delete/delete
- * channel). 404s and already-gone channels are ignored.
+ * Best-effort removal of every bot-owned `WEBHOOK_NAME` webhook in a channel
+ * (unbind/delete/delete channel). Missing channels and already-gone webhooks
+ * are ignored.
  */
 export async function deleteChannelWebhook(guild: Guild, channelId: string): Promise<void> {
   forgetWebhook(channelId);
@@ -187,12 +230,18 @@ export async function deleteChannelWebhook(guild: Guild, channelId: string): Pro
     }
 
     const webhooks = await (channel as unknown as WebhookCapableChannel).fetchWebhooks();
-    const own = webhooks.find(
-      (webhook: Webhook) => webhook.applicationId === guild.client.user.id,
-    );
-    await own?.delete('Xem Translator: channel unbound');
+    for (const webhook of webhooks.values()) {
+      if (webhook.applicationId !== guild.client.user.id || webhook.name !== WEBHOOK_NAME) continue;
+      try {
+        await webhook.delete('Xem Translator: channel unbound');
+      } catch (error) {
+        if (!isBenignWebhookCleanupError(error)) {
+          console.error(`Failed to delete webhook ${webhook.id} for channel ${channelId}:`, error);
+        }
+      }
+    }
   } catch (error) {
-    if (!isUnknownWebhookError(error)) {
+    if (!isBenignWebhookCleanupError(error)) {
       console.error(`Failed to delete webhook for channel ${channelId}:`, error);
     }
   }
