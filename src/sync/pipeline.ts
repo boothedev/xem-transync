@@ -47,11 +47,39 @@ export interface ReplyPrefixInput {
   snippet: string;
 }
 
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** Moves a hard cut back one unit when it would split a surrogate pair. */
+function safeCutEnd(text: string, start: number, end: number): number {
+  if (
+    end - 1 > start &&
+    end < text.length &&
+    isHighSurrogate(text.charCodeAt(end - 1)) &&
+    isLowSurrogate(text.charCodeAt(end))
+  ) {
+    return end - 1;
+  }
+  return end;
+}
+
 function hardSplit(text: string, limit: number): string[] {
   const pieces: string[] = [];
-  for (let offset = 0; offset < text.length; offset += limit) {
-    pieces.push(text.slice(offset, offset + limit));
+  let offset = 0;
+
+  while (offset < text.length) {
+    let end = Math.min(offset + limit, text.length);
+    const safeEnd = safeCutEnd(text, offset, end);
+    if (safeEnd > offset) end = safeEnd;
+    pieces.push(text.slice(offset, end));
+    offset = end;
   }
+
   return pieces;
 }
 
@@ -86,7 +114,7 @@ function chunkBody(body: string, firstLimit: number, restLimit: number): string[
         limit = restLimit;
         continue;
       }
-      cut = limit;
+      cut = safeCutEnd(remaining, 0, limit);
       separatorLength = 0;
     }
 
@@ -141,6 +169,13 @@ function splitBoundaryWhitespace(value: string): BoundaryParts {
   };
 }
 
+const TOKEN_PLACEHOLDER = /\{\s*token\s*:\s*\d+\s*\}/gi;
+
+/** True when a template contains real prose rather than only protected tokens. */
+function hasTranslatableText(template: string): boolean {
+  return template.replace(TOKEN_PLACEHOLDER, '').trim() !== '';
+}
+
 async function translateParts(
   input: SyncedPartsInput,
   provider: TranslationProvider,
@@ -148,15 +183,18 @@ async function translateParts(
   const { template, tokens } =
     input.content === '' ? { template: '', tokens: [] } : extractTokens(input.content);
   const bodyParts = splitBoundaryWhitespace(template);
+  const bodyNeedsTranslation =
+    bodyParts.core !== '' && hasTranslatableText(bodyParts.core);
 
   const snippet = input.reply?.snippet;
   const snippetParts = snippet === undefined ? undefined : splitBoundaryWhitespace(snippet);
 
   // One request carries at most the snippet core and the single body template,
-  // snippet first, so each target costs exactly one provider call.
+  // snippet first, so each target costs exactly one provider call. A body made
+  // only of placeholders has nothing to translate and must not be sent.
   const requests: string[] = [];
   if (snippetParts !== undefined && snippetParts.core !== '') requests.push(snippetParts.core);
-  if (bodyParts.core !== '') requests.push(bodyParts.core);
+  if (bodyNeedsTranslation) requests.push(bodyParts.core);
   const translated =
     requests.length === 0 ? [] : await provider.translate(requests, input.from, input.to);
 
@@ -176,10 +214,9 @@ async function translateParts(
       : snippetParts.core === ''
         ? snippetParts.value
         : snippetParts.leading + nextTranslation('reply snippet') + snippetParts.trailing;
-  const translatedTemplate =
-    bodyParts.core === ''
-      ? bodyParts.value
-      : bodyParts.leading + nextTranslation('body') + bodyParts.trailing;
+  const translatedTemplate = bodyNeedsTranslation
+    ? bodyParts.leading + nextTranslation('body') + bodyParts.trailing
+    : bodyParts.value;
   const body = fillTokens(translatedTemplate, tokens, customEmojiLink);
 
   const replyPrefix =

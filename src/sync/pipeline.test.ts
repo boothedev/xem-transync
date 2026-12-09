@@ -591,3 +591,170 @@ describe('buildReplyPrefix', () => {
     ).toBe('> <@111> [a\\[b\\]\\\\c](https://discord.com/channels/999/222/333)\n');
   });
 });
+
+describe('placeholder-only bodies', () => {
+  it('does not call the provider for a mention-only message', async () => {
+    let calls = 0;
+    const provider: TranslationProvider = {
+      name: 'counting',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls += 1;
+        return [...segments];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: '<@123>',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toBe(0);
+    expect(result.chunks).toEqual(['<@123>']);
+  });
+
+  it('does not call the provider for an emoji-only message and still renders the link', async () => {
+    let calls = 0;
+    const provider: TranslationProvider = {
+      name: 'counting',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls += 1;
+        return [...segments];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: '<:ded:1>',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toBe(0);
+    expect(result.chunks).toEqual([
+      '[[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48)',
+    ]);
+  });
+
+  it('does not call the provider for a code-fence-only message', async () => {
+    let calls = 0;
+    const provider: TranslationProvider = {
+      name: 'counting',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls += 1;
+        return [...segments];
+      },
+    };
+    const content = '```js\nconst x = 1;\n```';
+
+    const result = await buildSyncedParts(
+      { content, attachments: [], stickers: [], replyPrefix: '', from: 'en', to: 'fr' },
+      provider,
+    );
+
+    expect(calls).toBe(0);
+    expect(result.chunks).toEqual([content]);
+  });
+
+  it('does not call the provider for a literal-placeholder-only message', async () => {
+    let calls = 0;
+    const provider: TranslationProvider = {
+      name: 'counting',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls += 1;
+        return [...segments];
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: '{token:0}',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toBe(0);
+    expect(result.chunks).toEqual(['{token:0}']);
+  });
+
+  it('still translates text mixed with tokens', async () => {
+    const calls: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'recording',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls.push([...segments]);
+        return segments.map((segment) => segment.replace('hello', 'bonjour'));
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'hello <@123>',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toEqual([['hello {token:0}']]);
+    expect(result.chunks).toEqual(['bonjour <@123>']);
+  });
+});
+
+describe('surrogate-safe chunk boundaries', () => {
+  function hasLoneSurrogate(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = value.charCodeAt(index + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+        index += 1;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  it('does not split an astral character at a hard cut', async () => {
+    const content = `${'a'.repeat(1_999)}${'😀'.repeat(5)}`;
+    const result = await withEcho({
+      content,
+      attachments: [],
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'fr',
+    });
+
+    expect(result.chunks.join('')).toBe(content);
+    for (const chunk of result.chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(2_000);
+      expect(hasLoneSurrogate(chunk)).toBe(false);
+    }
+  });
+});

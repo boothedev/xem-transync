@@ -91,7 +91,11 @@ describe('sync command definition', () => {
     const list = subcommand('list');
 
     expect(option(unbind, 'channel')).toMatchObject({ type: 7, required: true });
-    expect(option(deleteCommand, 'group')).toMatchObject({ type: 3, autocomplete: true });
+    expect(option(deleteCommand, 'group')).toMatchObject({
+      type: 3,
+      autocomplete: true,
+      min_length: 1,
+    });
     expect(list?.options ?? []).toEqual([]);
   });
 });

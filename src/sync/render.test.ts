@@ -171,4 +171,11 @@ describe('resolveSnippet', () => {
     expect(long).toBe(`${'y'.repeat(280)}…`);
     expect(long).toHaveLength(281);
   });
+
+  it('does not cut between the surrogate halves of an emoji', async () => {
+    const snippet = await resolveSnippet(`${'a'.repeat(279)}😀`, lookups());
+
+    expect(snippet).toBe(`${'a'.repeat(279)}…`);
+    expect(snippet).toHaveLength(280);
+  });
 });

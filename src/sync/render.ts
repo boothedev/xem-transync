@@ -137,7 +137,13 @@ export async function resolveSnippet(
   parts.push(source.slice(lastIndex));
 
   const text = normalizeSnippet((await Promise.all(parts)).join(''));
-  return text.length > SNIPPET_MAX_LENGTH
-    ? `${text.slice(0, SNIPPET_MAX_LENGTH)}…`
-    : text;
+  if (text.length <= SNIPPET_MAX_LENGTH) return text;
+
+  let end = SNIPPET_MAX_LENGTH;
+  const previous = text.charCodeAt(end - 1);
+  const next = text.charCodeAt(end);
+  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+    end -= 1;
+  }
+  return `${text.slice(0, end)}…`;
 }

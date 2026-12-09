@@ -1,6 +1,5 @@
 import {
   ChannelType,
-  EmbedBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ApplicationCommandDataResolvable,
@@ -23,6 +22,7 @@ import {
   type Group,
 } from '../db/index.js';
 import type { TranslationProvider } from '../translate/provider.js';
+import { buildSyncListEmbed, MAX_EMBED_FIELDS, type SyncListEntry } from './list-embed.js';
 import { deleteChannelWebhook } from './webhooks.js';
 
 const syncCommand = new SlashCommandBuilder()
@@ -113,6 +113,7 @@ const syncCommand = new SlashCommandBuilder()
           .setName('group')
           .setDescription('Group to delete')
           .setAutocomplete(true)
+          .setMinLength(1)
           .setMaxLength(32)
           .setRequired(true),
       ),
@@ -122,8 +123,6 @@ const syncCommand = new SlashCommandBuilder()
   );
 
 export const COMMANDS: ApplicationCommandDataResolvable[] = [syncCommand.toJSON()];
-
-const MAX_EMBED_FIELDS = 25;
 
 /**
  * Resolves typed input to a canonical language code, matching exactly first and
@@ -345,7 +344,7 @@ async function handleDelete(interaction: ChatInputCommandInteraction<'cached'>):
   const guild = interaction.guild;
   if (guild === null) return;
 
-  const groupName = interaction.options.getString('group', true);
+  const groupName = interaction.options.getString('group', true).trim();
   const group = getGroupByName(guild.id, groupName);
 
   if (group === undefined) {
@@ -378,11 +377,11 @@ async function handleList(
 
   await interaction.deferReply({ ephemeral: true });
 
-  const embed = new EmbedBuilder().setTitle('Sync groups').setColor(0x5865f2);
-  const shownGroups =
+  const groupsToResolve =
     groups.length > MAX_EMBED_FIELDS ? groups.slice(0, MAX_EMBED_FIELDS - 1) : groups;
+  const entries: SyncListEntry[] = [];
 
-  for (const group of shownGroups) {
+  for (const group of groupsToResolve) {
     const channels = getGroupChannels(group.id);
     const lines: string[] = [];
 
@@ -395,20 +394,10 @@ async function handleList(
       lines.push(`#${name} — ${languageName} (${channel.lang})`);
     }
 
-    embed.addFields({
-      name: group.name,
-      value: lines.length === 0 ? 'No channels.' : lines.join('\n').slice(0, 1_024),
-    });
+    entries.push({ name: group.name, lines });
   }
 
-  if (groups.length > shownGroups.length) {
-    embed.addFields({
-      name: '…',
-      value: `…and ${groups.length - shownGroups.length} more groups`,
-    });
-  }
-
-  await interaction.editReply({ embeds: [embed] });
+  await interaction.editReply({ embeds: [buildSyncListEmbed(entries, groups.length)] });
 }
 
 export async function handleInteraction(
