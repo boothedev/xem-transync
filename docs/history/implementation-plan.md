@@ -1,3 +1,7 @@
+> **Historical implementation plan.** Superseded by README and `docs/`;
+> several details (batch translation, spoiler bars, bind-creates-group,
+> Azure-only) are intentionally obsolete.
+
 # xem — Discord translation & channel-sync bot
 
 ## Context
