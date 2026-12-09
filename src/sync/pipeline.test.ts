@@ -248,20 +248,20 @@ describe('buildSyncedParts chunking', () => {
     ]);
   });
 
-  it('translates only text and spoiler segments and splices tokens back', async () => {
+  it('sends exactly one body-template request per target and restores translated placeholders', async () => {
     const calls: Array<{ segments: readonly string[]; from: string; to: string }> = [];
     const provider: TranslationProvider = {
       name: 'fake',
       languages: NO_LANGUAGES,
       async translate(segments, from, to) {
-        calls.push({ segments, from, to });
-        return ['Bonjour', 'le monde', 'secret'];
+        calls.push({ segments: [...segments], from, to });
+        return segments.map((segment) => segment.replace('Hello', 'Bonjour'));
       },
     };
 
     const result = await buildSyncedParts(
       {
-        content: 'Hello `code` world ||spoiled||',
+        content: 'Hello `code` <@123> <:wave:42>',
         attachments: [],
         stickers: [],
         replyPrefix: '',
@@ -271,11 +271,109 @@ describe('buildSyncedParts chunking', () => {
       provider,
     );
 
-    expect(calls).toEqual([{ segments: ['Hello', 'world', 'spoiled'], from: 'en', to: 'fr' }]);
-    expect(result.chunks).toEqual(['Bonjour `code` le monde ||secret||']);
+    expect(calls).toEqual([
+      { segments: ['Hello {token:0} {token:1} {token:2}'], from: 'en', to: 'fr' },
+    ]);
+    expect(calls[0]!.segments[0]).not.toMatch(/<@123>|<:wave:42>|`code`/);
+    expect(result.chunks).toEqual([
+      'Bonjour `code` <@123> [[emoji:wave]](https://cdn.discordapp.com/emojis/42.webp?size=48)',
+    ]);
   });
 
-  it('translates the reply snippet per target in the same batch, before the body', async () => {
+  it('sends the reply snippet and body template in one two-entry call, snippet first', async () => {
+    const calls: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'fake',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls.push([...segments]);
+        return segments.map((segment) =>
+          segment.replace('Hello', 'Bonjour').replace('World', 'Monde'),
+        );
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'World <@7>',
+        attachments: [],
+        stickers: [],
+        reply: {
+          guildId: '999',
+          authorId: '111',
+          channelId: '222',
+          messageId: '333',
+          snippet: 'Hello',
+        },
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toEqual([['Hello', 'World {token:0}']]);
+    expect(result.chunks).toEqual([
+      '> <@111> [Bonjour](https://discord.com/channels/999/222/333)\nMonde <@7>',
+    ]);
+  });
+
+  it('flattens spoilers before translation and never restores bars', async () => {
+    const calls: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'fake',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls.push([...segments]);
+        return segments.map((segment) =>
+          segment.replace('hello', 'bonjour').replace('world', 'monde').replace('end', 'fin'),
+        );
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'hello ||world <@5>|| end',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toEqual([['hello world {token:0} end']]);
+    expect(result.chunks).toEqual(['bonjour monde <@5> fin']);
+  });
+
+  it('sends content without protected spans as one plain request', async () => {
+    const calls: string[][] = [];
+    const provider: TranslationProvider = {
+      name: 'fake',
+      languages: NO_LANGUAGES,
+      async translate(segments) {
+        calls.push([...segments]);
+        return segments.map(() => 'Bonjour le monde');
+      },
+    };
+
+    const result = await buildSyncedParts(
+      {
+        content: 'Hello world',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      provider,
+    );
+
+    expect(calls).toEqual([['Hello world']]);
+    expect(result.chunks).toEqual(['Bonjour le monde']);
+  });
+
+  it('translates the reply snippet and body in one call, snippet first', async () => {
     const batches: string[][] = [];
     const provider: TranslationProvider = {
       name: 'fake',
@@ -356,7 +454,7 @@ describe('buildSyncedParts chunking', () => {
   });
 });
 
-describe('whitespace preservation around translated segments', () => {
+describe('whitespace preservation around translated text', () => {
   /** Azure/Google/DeepL commonly trim boundary whitespace. */
   const trimmingProvider: TranslationProvider = {
     name: 'trimming',
@@ -416,7 +514,7 @@ describe('whitespace preservation around translated segments', () => {
     expect(result.chunks).toEqual([content]);
   });
 
-  it('keeps whitespace-only segments verbatim and sends only non-blank cores', async () => {
+  it('sends whitespace around placeholders as part of the single template', async () => {
     const batches: string[][] = [];
     const provider: TranslationProvider = {
       name: 'recording',
@@ -439,8 +537,26 @@ describe('whitespace preservation around translated segments', () => {
       provider,
     );
 
-    expect(batches).toEqual([['hello']]);
+    expect(batches).toEqual([['hello \n {token:0}']]);
     expect(result.chunks).toEqual(['hello \n <@123>']);
+  });
+
+  it('preserves outer whitespace when the provider trims the template', async () => {
+    const result = await buildSyncedParts(
+      {
+        content: '  hello <:ded:1>\n ',
+        attachments: [],
+        stickers: [],
+        replyPrefix: '',
+        from: 'en',
+        to: 'fr',
+      },
+      trimmingProvider,
+    );
+
+    expect(result.chunks).toEqual([
+      '  hello [[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48)\n ',
+    ]);
   });
 });
 

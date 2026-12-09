@@ -1,6 +1,6 @@
 import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
 import type { TranslationProvider } from '../translate/provider.js';
-import { reassembleWithRenderer, tokenize, type Segment } from './tokenize.js';
+import { extractTokens, fillTokens } from './tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
 
@@ -145,39 +145,42 @@ async function translateParts(
   input: SyncedPartsInput,
   provider: TranslationProvider,
 ): Promise<{ body: string; replyPrefix: string }> {
-  const segments = input.content === '' ? [] : tokenize(input.content);
-  const translatable = segments
-    .filter((segment: Segment) => segment.type !== 'token')
-    .map((segment) => splitBoundaryWhitespace(segment.value));
+  const { template, tokens } =
+    input.content === '' ? { template: '', tokens: [] } : extractTokens(input.content);
+  const bodyParts = splitBoundaryWhitespace(template);
 
   const snippet = input.reply?.snippet;
   const snippetParts = snippet === undefined ? undefined : splitBoundaryWhitespace(snippet);
 
-  // Only non-whitespace cores reach the provider, in snippet-first order.
-  const requests = [
-    ...(snippetParts !== undefined && snippetParts.core !== '' ? [snippetParts.core] : []),
-    ...translatable.filter((parts) => parts.core !== '').map((parts) => parts.core),
-  ];
+  // One request carries at most the snippet core and the single body template,
+  // snippet first, so each target costs exactly one provider call.
+  const requests: string[] = [];
+  if (snippetParts !== undefined && snippetParts.core !== '') requests.push(snippetParts.core);
+  if (bodyParts.core !== '') requests.push(bodyParts.core);
   const translated =
     requests.length === 0 ? [] : await provider.translate(requests, input.from, input.to);
 
   let cursor = 0;
-  const restore = (parts: BoundaryParts): string => {
-    if (parts.core === '') return parts.value;
+  const nextTranslation = (label: string): string => {
     const value = translated[cursor];
     cursor += 1;
     if (value === undefined) {
-      throw new Error(`Missing translation for segment ${cursor - 1}`);
+      throw new Error(`Missing translation for ${label}`);
     }
-    return parts.leading + value + parts.trailing;
+    return value;
   };
 
-  const translatedSnippet = snippetParts === undefined ? undefined : restore(snippetParts);
-  const bodyTranslations = translatable.map(restore);
-  const body =
-    segments.length === 0
-      ? ''
-      : reassembleWithRenderer(segments, bodyTranslations, customEmojiLink);
+  const translatedSnippet =
+    snippetParts === undefined
+      ? undefined
+      : snippetParts.core === ''
+        ? snippetParts.value
+        : snippetParts.leading + nextTranslation('reply snippet') + snippetParts.trailing;
+  const translatedTemplate =
+    bodyParts.core === ''
+      ? bodyParts.value
+      : bodyParts.leading + nextTranslation('body') + bodyParts.trailing;
+  const body = fillTokens(translatedTemplate, tokens, customEmojiLink);
 
   const replyPrefix =
     input.reply !== undefined && translatedSnippet !== undefined

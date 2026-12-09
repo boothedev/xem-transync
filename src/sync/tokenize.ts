@@ -1,112 +1,118 @@
-export type SegmentType = 'text' | 'token' | 'spoiler';
-
-export interface Segment {
-  type: SegmentType;
-  /** Raw token markup, plain text, or a spoiler's inner text (bars excluded). */
-  value: string;
+export interface TokenizedContent {
+  /** Translatable text with each protected span replaced by `{token:N}`. */
+  template: string;
+  /** Raw protected spans, indexed left to right by their placeholder number. */
+  tokens: string[];
 }
 
 /**
  * Protected spans, matched in this exact order at each position:
  * fenced code -> inline code -> custom emoji -> mentions/roles/channels ->
- * timestamps -> URLs (angle-bracket form first) -> spoilers -> text.
+ * timestamps -> URLs (angle-bracket form first). Spoilers are handled
+ * separately: their `||` bars are stripped and their inner text is scanned
+ * recursively so nested protected spans still become tokens.
  */
-const PROTECTED_PATTERNS: ReadonlyArray<{
-  type: 'token' | 'spoiler';
-  pattern: RegExp;
-}> = [
-  { type: 'token', pattern: /^```[^\n]*\n[\s\S]*?```/ },
-  { type: 'token', pattern: /^`[^`\n]+`/ },
-  { type: 'token', pattern: /^<a?:[\w~]+:\d+>/ },
-  { type: 'token', pattern: /^<@!?\d+>|^<@&\d+>|^<#\d+>/ },
-  { type: 'token', pattern: /^<t:\d+(?::[a-zA-Z])?>/ },
-  { type: 'token', pattern: /^<https?:\/\/[^>\s]*>/ },
-  { type: 'token', pattern: /^https?:\/\/\S+/ },
-  { type: 'spoiler', pattern: /^\|\|[\s\S]*?\|\|/ },
+const PROTECTED_PATTERNS: readonly RegExp[] = [
+  /^```[^\n]*\n[\s\S]*?```/,
+  /^`[^`\n]+`/,
+  /^<a?:[\w~]+:\d+>/,
+  /^<@!?\d+>|^<@&\d+>|^<#\d+>/,
+  /^<t:\d+(?::[a-zA-Z])?>/,
+  /^<https?:\/\/[^>\s]*>/,
+  /^https?:\/\/\S+/,
 ];
 
-/** Splits message content into translatable text, protected tokens and spoilers. */
-export function tokenize(content: string): Segment[] {
-  const segments: Segment[] = [];
-  let pendingText = '';
-  let index = 0;
+const SPOILER_PATTERN = /^\|\|[\s\S]*?\|\|/;
 
-  const flushText = () => {
-    if (pendingText !== '') {
-      segments.push({ type: 'text', value: pendingText });
-      pendingText = '';
-    }
-  };
+/**
+ * Builds one translation template from message content. Each protected span
+ * becomes `{token:N}` and its raw text is stored at index N; text outside
+ * protected spans is copied verbatim. Spoiler bars are removed and the spoiler
+ * body is tokenized inline, so its text stays translatable.
+ */
+export function extractTokens(content: string): TokenizedContent {
+  const tokens: string[] = [];
+  let template = '';
 
-  while (index < content.length) {
-    const rest = content.slice(index);
-    let matchedLength = 0;
+  const scan = (value: string): void => {
+    let index = 0;
+    let text = '';
 
-    for (const { type, pattern } of PROTECTED_PATTERNS) {
-      const match = pattern.exec(rest);
-      if (match === null) continue;
+    const flushText = () => {
+      template += text;
+      text = '';
+    };
 
-      flushText();
-      segments.push({
-        type,
-        value: type === 'spoiler' ? match[0].slice(2, -2) : match[0],
-      });
-      matchedLength = match[0].length;
-      break;
-    }
+    while (index < value.length) {
+      const rest = value.slice(index);
 
-    if (matchedLength > 0) {
-      index += matchedLength;
-    } else {
-      pendingText += content[index];
+      let protectedText: string | undefined;
+      for (const pattern of PROTECTED_PATTERNS) {
+        const match = pattern.exec(rest);
+        if (match !== null) {
+          protectedText = match[0];
+          break;
+        }
+      }
+      if (protectedText !== undefined) {
+        flushText();
+        template += `{token:${tokens.length}}`;
+        tokens.push(protectedText);
+        index += protectedText.length;
+        continue;
+      }
+
+      const spoiler = SPOILER_PATTERN.exec(rest);
+      if (spoiler !== null) {
+        flushText();
+        scan(spoiler[0].slice(2, -2));
+        index += spoiler[0].length;
+        continue;
+      }
+
+      text += value[index];
       index += 1;
     }
-  }
 
-  flushText();
-  return segments;
+    flushText();
+  };
+
+  scan(content);
+  return { template, tokens };
 }
 
 /**
- * Rebuilds content from segments and their translations, mapping each protected
- * token through `renderToken` (used to turn custom emoji into links without
- * touching code spans). `translated` holds one entry per translatable segment
- * (`text` and `spoiler`) in order; spoiler values are wrapped in `||`.
+ * Translators may move or space out placeholders (`{token:0}`, `{ Token : 0 }`),
+ * but the `token` keyword and the index must survive.
  */
-export function reassembleWithRenderer(
-  segments: readonly Segment[],
-  translated: readonly string[],
-  renderToken: (tokenValue: string) => string,
+const PLACEHOLDER = /\{\s*token\s*:\s*(\d+)\s*\}/gi;
+
+/** Renders every translated token placeholder, refusing to drop content. */
+export function fillTokens(
+  translatedTemplate: string,
+  tokens: readonly string[],
+  renderToken: (token: string) => string,
 ): string {
-  let translationIndex = 0;
-  let result = '';
+  const used = new Set<number>();
 
-  for (const segment of segments) {
-    if (segment.type === 'token') {
-      result += renderToken(segment.value);
-      continue;
+  const filled = translatedTemplate.replace(PLACEHOLDER, (_match, rawIndex: string) => {
+    const index = Number(rawIndex);
+    const token = tokens[index];
+    if (!Number.isSafeInteger(index) || token === undefined) {
+      throw new Error(
+        `Translated template references missing token placeholder {token:${rawIndex}} ` +
+          `(only ${tokens.length} token(s) were extracted)`,
+      );
     }
+    used.add(index);
+    return renderToken(token);
+  });
 
-    const value = translated[translationIndex];
-    if (value === undefined) {
-      throw new Error(`Missing translation for segment ${translationIndex}`);
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!used.has(index)) {
+      throw new Error(`Translation dropped token placeholder {token:${index}}`);
     }
-    translationIndex += 1;
-
-    result += segment.type === 'spoiler' ? `||${value}||` : value;
   }
 
-  return result;
-}
-
-/**
- * Rebuilds content from segments and their translations.
- *
- * `translated` holds one entry per translatable segment (`text` and `spoiler`)
- * in order. Tokens are spliced back verbatim; spoiler values are wrapped in
- * their original `||` bars. An echoing translator therefore reproduces the
- * input byte for byte.
- */
-export function reassemble(segments: readonly Segment[], translated: readonly string[]): string {
-  return reassembleWithRenderer(segments, translated, (value) => value);
+  return filled;
 }
