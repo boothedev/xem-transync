@@ -1,6 +1,5 @@
 import {
   Events,
-  MessageType,
   StickerType,
   type Client,
   type DMChannel,
@@ -8,8 +7,6 @@ import {
   type Message,
   type NonThreadGuildBasedChannel,
   type PartialMessage,
-  type ReadonlyCollection,
-  type Snowflake,
 } from 'discord.js';
 import {
   countGroupChannels,
@@ -20,101 +17,25 @@ import {
   deleteGroup,
   getChannel,
   getCopiesBySourceMessage,
-  getCopiesByTargetMessage,
   getGroupChannels,
   insertCopy,
   type Channel,
   type Copy,
 } from '../db/index.js';
 import { buildSyncedParts, type SyncedPartsInput } from '../sync/pipeline.js';
-import { resolveSnippet, type SnippetLookups } from '../sync/render.js';
 import type { TranslationProvider } from '../translate/provider.js';
+import { planChunkChanges } from './chunk-plan.js';
+import { hasSyncedChanges, isIgnored } from './filters.js';
+import { createKeyedQueue } from './message-queue.js';
+import { resolveReply, type ResolvedReply } from './replies.js';
+import { isGoneError, isUnknownMessageError } from './webhook-errors.js';
 import {
   deleteChannelWebhook,
   deleteCopy as deleteWebhookCopy,
   editCopy,
   ensureWebhook,
-  isUnknownWebhookError,
   send,
 } from './webhooks.js';
-
-interface ResolvedReply {
-  authorId: string;
-  channelId: string;
-  messageId: string;
-  snippet: string;
-}
-
-function isIgnored(message: Message): boolean {
-  return (
-    message.guild === null ||
-    message.author.bot ||
-    message.webhookId !== null ||
-    message.channel.isThread() ||
-    message.system ||
-    (message.type !== MessageType.Default && message.type !== MessageType.Reply) ||
-    (message.content === '' && message.attachments.size === 0 && message.stickers.size === 0)
-  );
-}
-
-/** Cache-first entity lookups for reply snippets; failures yield undefined. */
-function snippetLookups(guild: Guild): SnippetLookups {
-  return {
-    async user(id) {
-      const member =
-        guild.members.cache.get(id) ??
-        (await guild.members.fetch(id).catch(() => null));
-      if (member !== null) return member.displayName;
-
-      const user =
-        guild.client.users.cache.get(id) ??
-        (await guild.client.users.fetch(id).catch(() => null));
-      return user === null ? undefined : (user.globalName ?? user.username);
-    },
-    async channel(id) {
-      const cached = guild.channels.cache.get(id);
-      if (cached !== undefined) return cached.name;
-      const fetched = await guild.channels.fetch(id).catch(() => null);
-      return fetched?.name;
-    },
-    role(id) {
-      return guild.roles.cache.get(id)?.name;
-    },
-  };
-}
-
-async function resolveReply(message: Message): Promise<ResolvedReply | null> {
-  const referenceId = message.reference?.messageId;
-  if (!referenceId) return null;
-
-  const guild = message.guild;
-  if (guild === null) return null;
-
-  let referenced: Message;
-  try {
-    referenced = await message.channel.messages.fetch(referenceId);
-  } catch {
-    return null;
-  }
-
-  const snippet = await resolveSnippet(referenced.content, snippetLookups(guild));
-  const [copy] = getCopiesByTargetMessage(referenceId);
-  if (copy !== undefined) {
-    return {
-      authorId: copy.source_author_id,
-      channelId: copy.source_channel_id,
-      messageId: copy.source_message_id,
-      snippet,
-    };
-  }
-
-  return {
-    authorId: referenced.author.id,
-    channelId: referenced.channelId,
-    messageId: referenced.id,
-    snippet,
-  };
-}
 
 function syncedInput(
   message: Message,
@@ -149,6 +70,16 @@ function identity(message: Message): { username: string; avatarUrl: string } {
   };
 }
 
+function recordCopy(message: Message, targetChannelId: string, targetMessageId: string): void {
+  insertCopy({
+    source_message_id: message.id,
+    source_channel_id: message.channelId,
+    source_author_id: message.author.id,
+    target_channel_id: targetChannelId,
+    target_message_id: targetMessageId,
+  });
+}
+
 async function reportFailure(
   message: Message,
   targetChannelId: string,
@@ -180,17 +111,10 @@ async function syncToTarget(
     syncedInput(message, guildId, source.lang, target.lang, reply),
     provider,
   );
-  const messageIds = await send(target.channel_id, parts.chunks, username, avatarUrl);
 
-  for (const targetMessageId of messageIds) {
-    insertCopy({
-      source_message_id: message.id,
-      source_channel_id: message.channelId,
-      source_author_id: message.author.id,
-      target_channel_id: target.channel_id,
-      target_message_id: targetMessageId,
-    });
-  }
+  await send(target.channel_id, parts.chunks, username, avatarUrl, (targetMessageId) => {
+    recordCopy(message, target.channel_id, targetMessageId);
+  });
 }
 
 export async function handleMessageCreate(
@@ -223,7 +147,7 @@ export async function handleMessageCreate(
 }
 
 export async function handleMessageUpdate(
-  _oldMessage: Message | PartialMessage,
+  oldMessage: Message | PartialMessage,
   newMessage: Message,
   provider: TranslationProvider,
 ): Promise<void> {
@@ -237,6 +161,7 @@ export async function handleMessageUpdate(
     }
   }
 
+  if (!oldMessage.partial && !hasSyncedChanges(oldMessage, message)) return;
   if (isIgnored(message)) return;
   const guild = message.guild;
   if (guild === null) return;
@@ -285,45 +210,79 @@ async function updateTarget(
     syncedInput(message, guildId, source.lang, target.lang, reply),
     provider,
   );
+  const plan = planChunkChanges(rows, parts.chunks.length);
+  const missingIndexes = new Set<number>();
 
-  const shared = Math.min(rows.length, parts.chunks.length);
-  for (let index = 0; index < shared; index += 1) {
-    const row = rows[index]!;
-    await editCopy(
-      targetChannelId,
-      row.target_message_id,
-      parts.chunks[index]!,
-      message.guild ?? undefined,
-    );
+  for (const { row, index } of plan.edits) {
+    try {
+      await editCopy(
+        targetChannelId,
+        row.target_message_id,
+        parts.chunks[index]!,
+        message.guild ?? undefined,
+      );
+    } catch (error) {
+      if (!isUnknownMessageError(error)) throw error;
+      missingIndexes.add(index);
+    }
   }
 
-  for (const row of rows.slice(shared)) {
+  if (missingIndexes.size > 0) {
+    // A row's delivered message vanished. Rebuild from the first gap instead
+    // of appending only that chunk, which would scramble later chunk/row
+    // alignment. All-or-nothing: if a later remote delete fails transiently,
+    // leave every row in place so a later edit can retry.
+    const firstGap = Math.min(...missingIndexes);
+    const gapRows = rows.slice(firstGap);
+
+    for (let offset = 0; offset < gapRows.length; offset += 1) {
+      const row = gapRows[offset]!;
+      if (missingIndexes.has(firstGap + offset)) continue;
+      try {
+        await deleteWebhookCopy(
+          targetChannelId,
+          row.target_message_id,
+          message.guild ?? undefined,
+        );
+      } catch (error) {
+        if (!isGoneError(error)) throw error;
+      }
+    }
+
+    for (const row of gapRows) deleteCopyRow(row.id);
+
+    const chunksToSend = parts.chunks.slice(firstGap);
+    if (chunksToSend.length > 0) {
+      await send(targetChannelId, chunksToSend, username, avatarUrl, (targetMessageId) => {
+        recordCopy(message, targetChannelId, targetMessageId);
+      });
+    }
+    return;
+  }
+
+  for (const row of plan.deletes) {
     try {
       await deleteWebhookCopy(
         targetChannelId,
         row.target_message_id,
         message.guild ?? undefined,
       );
+      deleteCopyRow(row.id);
     } catch (error) {
-      if (!isUnknownWebhookError(error)) {
+      if (isGoneError(error)) {
+        deleteCopyRow(row.id);
+      } else {
+        // Keep tracking the row so a later edit can retry the deletion.
         console.error(`Failed to delete surplus copy ${row.target_message_id}:`, error);
       }
     }
-    deleteCopyRow(row.id);
   }
 
-  const surplus = parts.chunks.slice(shared);
-  if (surplus.length > 0) {
-    const messageIds = await send(targetChannelId, surplus, username, avatarUrl);
-    for (const targetMessageId of messageIds) {
-      insertCopy({
-        source_message_id: message.id,
-        source_channel_id: message.channelId,
-        source_author_id: message.author.id,
-        target_channel_id: targetChannelId,
-        target_message_id: targetMessageId,
-      });
-    }
+  const surplusChunks = parts.chunks.slice(plan.sendFrom);
+  if (surplusChunks.length > 0) {
+    await send(targetChannelId, surplusChunks, username, avatarUrl, (targetMessageId) => {
+      recordCopy(message, targetChannelId, targetMessageId);
+    });
   }
 }
 
@@ -338,12 +297,16 @@ async function deleteSourceCopies(messageId: string, guild?: Guild): Promise<voi
   for (const row of getCopiesBySourceMessage(messageId)) {
     try {
       await deleteWebhookCopy(row.target_channel_id, row.target_message_id, guild);
+      deleteCopyRow(row.id);
     } catch (error) {
-      if (!isUnknownWebhookError(error)) {
+      if (isGoneError(error)) {
+        deleteCopyRow(row.id);
+      } else {
+        // Keep the row: a failed remote deletion must not silently untrack a
+        // message that may still be visible in the target channel.
         console.error(`Failed to delete copy ${row.target_message_id}:`, error);
       }
     }
-    deleteCopyRow(row.id);
   }
 }
 
@@ -356,19 +319,6 @@ export async function handleMessageDelete(message: Message | PartialMessage): Pr
 
   // Deleting a delivered copy never cascades to its source or sibling copies.
   deleteCopiesByTargetMessage(message.id);
-}
-
-export async function handleMessageDeleteBulk(
-  messages: ReadonlyCollection<Snowflake, Message<true> | PartialMessage<true>>,
-): Promise<void> {
-  for (const message of messages.values()) {
-    const sourceCopies = getCopiesBySourceMessage(message.id);
-    if (sourceCopies.length > 0) {
-      await deleteSourceCopies(message.id, guildForMessage(message));
-    } else {
-      deleteCopiesByTargetMessage(message.id);
-    }
-  }
 }
 
 export async function handleChannelDelete(
@@ -388,33 +338,39 @@ export async function handleChannelDelete(
 
 /** Registers message/channel handlers; event failures are logged, never fatal. */
 export function registerEventHandlers(client: Client, provider: TranslationProvider): void {
+  const queue = createKeyedQueue();
+  const logFailure =
+    (event: string) =>
+    (error: unknown): void =>
+      console.error(`${event} handler failed:`, error);
+
   client.on(Events.MessageCreate, (message) => {
-    void handleMessageCreate(message, provider).catch((error: unknown) =>
-      console.error('messageCreate handler failed:', error),
+    void queue(message.id, () => handleMessageCreate(message, provider)).catch(
+      logFailure('messageCreate'),
     );
   });
 
-  client.on(Events.MessageUpdate, (_oldMessage, newMessage) => {
-    void handleMessageUpdate(_oldMessage, newMessage, provider).catch((error: unknown) =>
-      console.error('messageUpdate handler failed:', error),
-    );
+  client.on(Events.MessageUpdate, (oldMessage, newMessage) => {
+    void queue(newMessage.id, () =>
+      handleMessageUpdate(oldMessage, newMessage, provider),
+    ).catch(logFailure('messageUpdate'));
   });
 
   client.on(Events.MessageDelete, (message) => {
-    void handleMessageDelete(message).catch((error: unknown) =>
-      console.error('messageDelete handler failed:', error),
+    void queue(message.id, () => handleMessageDelete(message)).catch(
+      logFailure('messageDelete'),
     );
   });
 
   client.on(Events.MessageBulkDelete, (messages) => {
-    void handleMessageDeleteBulk(messages).catch((error: unknown) =>
-      console.error('messageDeleteBulk handler failed:', error),
-    );
+    for (const message of messages.values()) {
+      void queue(message.id, () => handleMessageDelete(message)).catch(
+        logFailure('messageDeleteBulk'),
+      );
+    }
   });
 
   client.on(Events.ChannelDelete, (channel) => {
-    void handleChannelDelete(channel).catch((error: unknown) =>
-      console.error('channelDelete handler failed:', error),
-    );
+    void handleChannelDelete(channel).catch(logFailure('channelDelete'));
   });
 }
