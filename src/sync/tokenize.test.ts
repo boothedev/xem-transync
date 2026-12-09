@@ -74,6 +74,44 @@ describe('extractTokens', () => {
     expect(extractTokens(fence)).toEqual({ template: '{token:0}', tokens: [fence] });
   });
 
+  it('protects tilde fenced code verbatim, including spoilers and emoji', () => {
+    const fence = '~~~js\nconst s = "|| <:e:1> || https://example.com";\n~~~';
+    expect(extractTokens(fence)).toEqual({ template: '{token:0}', tokens: [fence] });
+    expect(fillTokens('{token:0}', [fence], identity)).toBe(fence);
+
+    expect(extractTokens('a ~~~py\nx || y\n~~~ b')).toEqual({
+      template: 'a {token:0} b',
+      tokens: ['~~~py\nx || y\n~~~'],
+    });
+  });
+
+  it('protects multi-backtick inline code verbatim', () => {
+    const inline = '``x ` y || <:e:1>``';
+    expect(extractTokens(`a ${inline} b`)).toEqual({
+      template: 'a {token:0} b',
+      tokens: [inline],
+    });
+    expect(fillTokens('{token:0}', [inline], identity)).toBe(inline);
+  });
+
+  it('protects triple-backtick inline code that is not a fence', () => {
+    const inline = '```not a fence```';
+    expect(extractTokens(`a ${inline} b`)).toEqual({
+      template: 'a {token:0} b',
+      tokens: [inline],
+    });
+
+    const withCode = '```a `b` c```';
+    expect(extractTokens(withCode)).toEqual({ template: '{token:0}', tokens: [withCode] });
+  });
+
+  it('keeps single-backtick inline code behavior unchanged', () => {
+    expect(extractTokens('a `x || <:e:1>` b')).toEqual({
+      template: 'a {token:0} b',
+      tokens: ['`x || <:e:1>`'],
+    });
+  });
+
   it('places adjacent tokens next to each other with sequential indices', () => {
     expect(extractTokens('<@1><#2><:e:3>')).toEqual({
       template: '{token:0}{token:1}{token:2}',

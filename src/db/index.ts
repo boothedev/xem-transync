@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS copies (
 
 CREATE INDEX IF NOT EXISTS idx_copies_source_message ON copies(source_message_id);
 CREATE INDEX IF NOT EXISTS idx_copies_target_message ON copies(target_message_id);
+CREATE INDEX IF NOT EXISTS idx_copies_source_channel ON copies(source_channel_id);
+CREATE INDEX IF NOT EXISTS idx_copies_target_channel ON copies(target_channel_id);
 CREATE INDEX IF NOT EXISTS idx_channels_group ON channels(group_id);
 `;
 
@@ -145,9 +147,6 @@ const getChannelStmt = db.prepare<[string], Channel>('SELECT * FROM channels WHE
 const getGroupChannelsStmt = db.prepare<[number], Channel>(
   'SELECT * FROM channels WHERE group_id = ? ORDER BY channel_id ASC',
 );
-const getGuildChannelsStmt = db.prepare<[string], Channel>(
-  'SELECT * FROM channels WHERE guild_id = ? ORDER BY channel_id ASC',
-);
 const deleteChannelStmt = db.prepare<[string]>('DELETE FROM channels WHERE channel_id = ?');
 const countGroupChannelsStmt = db.prepare<[number], { count: number }>(
   'SELECT COUNT(*) AS count FROM channels WHERE group_id = ?',
@@ -169,7 +168,6 @@ const insertCopyStmt = db.prepare<[string, string, string, string, string], Copy
   `INSERT INTO copies (source_message_id, source_channel_id, source_author_id,
      target_channel_id, target_message_id) VALUES (?, ?, ?, ?, ?) RETURNING *`,
 );
-const getCopyStmt = db.prepare<[number], Copy>('SELECT * FROM copies WHERE id = ?');
 const getCopiesBySourceStmt = db.prepare<[string], Copy>(
   'SELECT * FROM copies WHERE source_message_id = ? ORDER BY id ASC',
 );
@@ -177,9 +175,6 @@ const getCopiesByTargetStmt = db.prepare<[string], Copy>(
   'SELECT * FROM copies WHERE target_message_id = ? ORDER BY id ASC',
 );
 const deleteCopyStmt = db.prepare<[number]>('DELETE FROM copies WHERE id = ?');
-const deleteCopiesBySourceStmt = db.prepare<[string]>(
-  'DELETE FROM copies WHERE source_message_id = ?',
-);
 const deleteCopiesByTargetStmt = db.prepare<[string]>(
   'DELETE FROM copies WHERE target_message_id = ?',
 );
@@ -258,11 +253,6 @@ export function getGroupChannels(groupId: number): Channel[] {
   return getGroupChannelsStmt.all(groupId);
 }
 
-/** Returns every bound channel in a guild, ordered by channel id. */
-export function getGuildChannels(guildId: string): Channel[] {
-  return getGuildChannelsStmt.all(guildId);
-}
-
 /** Removes a channel binding. */
 export function deleteChannel(channelId: string): number {
   return deleteChannelStmt.run(channelId).changes;
@@ -320,11 +310,6 @@ export function insertCopy(copy: NewCopy): Copy {
   ) as Copy;
 }
 
-/** Returns a copy row by primary key, or undefined. */
-export function getCopy(id: number): Copy | undefined {
-  return getCopyStmt.get(id);
-}
-
 /** All copies of a source message in delivery (chunk) order. */
 export function getCopiesBySourceMessage(sourceMessageId: string): Copy[] {
   return getCopiesBySourceStmt.all(sourceMessageId);
@@ -338,11 +323,6 @@ export function getCopiesByTargetMessage(targetMessageId: string): Copy[] {
 /** Deletes one copy row by primary key. */
 export function deleteCopy(id: number): number {
   return deleteCopyStmt.run(id).changes;
-}
-
-/** Deletes every copy row for a source message. */
-export function deleteCopiesBySourceMessage(sourceMessageId: string): number {
-  return deleteCopiesBySourceStmt.run(sourceMessageId).changes;
 }
 
 /** Deletes copy rows pointing at a target message. */

@@ -7,13 +7,16 @@ export interface TokenizedContent {
 
 /**
  * Protected spans, matched in this exact order at each position:
- * fenced code -> inline code -> custom emoji -> mentions/roles/channels ->
- * timestamps -> URLs (angle-bracket form first). Spoilers are handled
- * separately: their `||` bars are stripped and their inner text is scanned
- * recursively so nested protected spans still become tokens.
+ * backtick fence -> tilde fence -> multi-backtick inline code -> single-backtick
+ * inline code -> custom emoji -> mentions/roles/channels -> timestamps -> URLs
+ * (angle-bracket form first). Spoilers are handled separately: their `||` bars
+ * are stripped and their inner text is scanned recursively so nested protected
+ * spans still become tokens.
  */
 const PROTECTED_PATTERNS: readonly RegExp[] = [
   /^```[^\n]*\n[\s\S]*?```/,
+  /^~~~[^\n]*\n[\s\S]*?~~~/,
+  /^(`{2,})(?!`)[\s\S]*?(?<!`)\1(?!`)/,
   /^`[^`\n]+`/,
   /^<a?:[\w~]+:\d+>/,
   /^<@!?\d+>|^<@&\d+>|^<#\d+>/,

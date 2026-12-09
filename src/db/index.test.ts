@@ -63,6 +63,22 @@ describe('db writes and reads', () => {
     ).toEqual(['copy-1', 'copy-2']);
   });
 
+  it('creates indexes for copies channel cleanup', () => {
+    const indexes = db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'copies'",
+      )
+      .all()
+      .map((row) => row.name);
+
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        'idx_copies_source_channel',
+        'idx_copies_target_channel',
+      ]),
+    );
+  });
+
   it('renames a group, persists the name and keeps channels attached', () => {
     const group = insertGroup('guild-1', 'group1');
     insertChannel('guild-1', 'chan-en', group.id, 'en');
