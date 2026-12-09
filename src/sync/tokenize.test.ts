@@ -81,6 +81,21 @@ describe('extractTokens', () => {
     });
   });
 
+  it('treats literal placeholder-shaped text as a protected token', () => {
+    expect(extractTokens('literal {token:0} stays')).toEqual({
+      template: 'literal {token:0} stays',
+      tokens: ['{token:0}'],
+    });
+    expect(extractTokens('hi <@1> {token:0}')).toEqual({
+      template: 'hi {token:0} {token:1}',
+      tokens: ['<@1>', '{token:0}'],
+    });
+    expect(extractTokens('a { Token : 7 } b')).toEqual({
+      template: 'a {token:0} b',
+      tokens: ['{ Token : 7 }'],
+    });
+  });
+
   it('leaves unclosed fences, spoilers and angle URLs as text', () => {
     expect(extractTokens('```js\nno close')).toEqual({
       template: '```js\nno close',
@@ -128,6 +143,23 @@ describe('fillTokens', () => {
   it('accepts spaced and differently-cased placeholders added by the translator', () => {
     expect(fillTokens('{ Token : 0 }', ['x'], identity)).toBe('x');
     expect(fillTokens('{token:0} et {TOKEN : 1}', ['a', 'b'], identity)).toBe('a et b');
+  });
+
+  it('restores literal placeholder text after translation', () => {
+    const { template, tokens } = extractTokens('literal {token:0} stays');
+    const translated = template.replace('literal', 'littéral').replace('stays', 'reste');
+
+    expect(fillTokens(translated, tokens, identity)).toBe('littéral {token:0} reste');
+    expect(fillTokens('{token:0}', tokens, identity)).toBe('{token:0}');
+    expect(fillTokens('{ token : 0 }', tokens, identity)).toBe('{token:0}');
+  });
+
+  it('keeps indices aligned when real and literal placeholders are mixed', () => {
+    const { tokens } = extractTokens('hi <@1> {token:0}');
+
+    expect(fillTokens('salut {token:0} {token:1}', tokens, identity)).toBe(
+      'salut <@1> {token:0}',
+    );
   });
 
   it('throws when a placeholder index is out of range', () => {

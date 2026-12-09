@@ -25,6 +25,13 @@ const PROTECTED_PATTERNS: readonly RegExp[] = [
 const SPOILER_PATTERN = /^\|\|[\s\S]*?\|\|/;
 
 /**
+ * Literal placeholder-shaped text must survive translation too: if it were
+ * copied into the template, `fillTokens` would mistake it for a generated
+ * placeholder. Match it as a protected token and store it verbatim.
+ */
+const LITERAL_PLACEHOLDER = /^\{\s*token\s*:\s*\d+\s*\}/i;
+
+/**
  * Builds one translation template from message content. Each protected span
  * becomes `{token:N}` and its raw text is stored at index N; text outside
  * protected spans is copied verbatim. Spoiler bars are removed and the spoiler
@@ -67,6 +74,15 @@ export function extractTokens(content: string): TokenizedContent {
         flushText();
         scan(spoiler[0].slice(2, -2));
         index += spoiler[0].length;
+        continue;
+      }
+
+      const literalPlaceholder = LITERAL_PLACEHOLDER.exec(rest);
+      if (literalPlaceholder !== null) {
+        flushText();
+        template += `{token:${tokens.length}}`;
+        tokens.push(literalPlaceholder[0]);
+        index += literalPlaceholder[0].length;
         continue;
       }
 

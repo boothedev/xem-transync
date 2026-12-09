@@ -145,6 +145,19 @@ describe('resolveSnippet', () => {
     expect(snippet).toBe('@7 #8 @9');
   });
 
+  it('strips spoiler bars while resolving entities inside them', async () => {
+    const snippet = await resolveSnippet(
+      'hi ||secret <@1>|| there',
+      lookups({ user: (id) => (id === '1' ? 'Alice' : undefined) }),
+    );
+
+    expect(snippet).toBe('hi secret @Alice there');
+  });
+
+  it('removes plain spoiler pairs and keeps their text', async () => {
+    expect(await resolveSnippet('a ||b|| c', lookups())).toBe('a b c');
+  });
+
   it('normalizes CRLF, CR and LF to single spaces without double spacing', async () => {
     const snippet = await resolveSnippet('  a\r\n\r\nb \n c\rd  ', lookups());
     expect(snippet).toBe('a b c d');

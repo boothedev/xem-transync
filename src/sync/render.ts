@@ -112,13 +112,15 @@ export async function resolveSnippet(
   content: string,
   lookups: SnippetLookups,
 ): Promise<string> {
+  // Spoilers are flattened into plain quoted text; only the bars are dropped.
+  const source = content.replace(/\|\|/g, '');
   const parts: Array<string | Promise<string>> = [];
   const pattern = new RegExp(SNIPPET_ENTITY.source, 'g');
   let lastIndex = 0;
 
-  for (const match of content.matchAll(pattern)) {
+  for (const match of source.matchAll(pattern)) {
     const index = match.index ?? 0;
-    parts.push(content.slice(lastIndex, index));
+    parts.push(source.slice(lastIndex, index));
     lastIndex = index + match[0].length;
 
     if (match[1] !== undefined) {
@@ -132,7 +134,7 @@ export async function resolveSnippet(
     }
   }
 
-  parts.push(content.slice(lastIndex));
+  parts.push(source.slice(lastIndex));
 
   const text = normalizeSnippet((await Promise.all(parts)).join(''));
   return text.length > SNIPPET_MAX_LENGTH
