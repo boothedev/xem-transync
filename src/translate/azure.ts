@@ -3,7 +3,6 @@ import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
-const MAX_BATCH_SIZE = 100;
 const PROVIDER_LABEL = 'Azure Translator';
 
 interface AzureTranslationProviderOptions {
@@ -43,28 +42,14 @@ class AzureTranslationProvider implements TranslationProvider {
   constructor(private readonly options: AzureTranslationProviderOptions) {}
 
   /**
-   * Translates each segment independently, preserving array order.
+   * Translates all segments in a single request, preserving array order.
    *
    * No request is made when the languages match or there is nothing to
-   * translate. Segments are sent in sequential batches of at most 100 (the
-   * Azure limit).
+   * translate.
    */
   async translate(segments: readonly string[], from: string, to: string): Promise<string[]> {
     if (from === to || segments.length === 0) return [...segments];
 
-    const translated: string[] = [];
-    for (let offset = 0; offset < segments.length; offset += MAX_BATCH_SIZE) {
-      const batch = segments.slice(offset, offset + MAX_BATCH_SIZE);
-      translated.push(...(await this.translateBatch(batch, from, to)));
-    }
-    return translated;
-  }
-
-  private async translateBatch(
-    texts: readonly string[],
-    from: string,
-    to: string,
-  ): Promise<string[]> {
     const source = AZURE_API_CODES[from] ?? from;
     const target = AZURE_API_CODES[to] ?? to;
     const url = `${TRANSLATE_URL}&from=${encodeURIComponent(source)}&to=${encodeURIComponent(target)}`;
@@ -77,12 +62,12 @@ class AzureTranslationProvider implements TranslationProvider {
           'Ocp-Apim-Subscription-Region': this.options.region,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(texts.map((Text) => ({ Text }))),
+        body: JSON.stringify(segments.map((Text) => ({ Text }))),
       },
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), texts, response.status);
+    return parseTranslations(await response.json(), segments, response.status);
   }
 }
 

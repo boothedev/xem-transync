@@ -65,7 +65,7 @@ describe('createGoogleTranslationProvider', () => {
     }
   });
 
-  it('sends one batched request with the required URL, headers and body', async () => {
+  it('sends one request with the required URL, headers and body', async () => {
     fetchMock.mockResolvedValueOnce(translations('Bonjour', 'Monde'));
 
     const result = await provider.translate(['Hello', 'World'], 'en', 'fr');
@@ -139,6 +139,21 @@ describe('createGoogleTranslationProvider', () => {
     ]);
   });
 
+  it('sends the whole segment array in one request, preserving order', async () => {
+    fetchMock.mockResolvedValueOnce(translations('extrait', 'corps {token:0}'));
+
+    const result = await provider.translate(['snippet', 'body {token:0}'], 'en', 'fr');
+
+    expect(result).toEqual(['extrait', 'corps {token:0}']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
+      q: ['snippet', 'body {token:0}'],
+      source: 'en',
+      target: 'fr',
+      format: 'text',
+    });
+  });
+
   it('does not call Google when source and target languages match', async () => {
     const input = ['unchanged', 'text'];
     await expect(provider.translate(input, 'en', 'en')).resolves.toEqual(input);
@@ -179,22 +194,6 @@ describe('createGoogleTranslationProvider', () => {
     await expect(provider.translate(['one', 'two'], 'en', 'fr')).rejects.toThrow(
       /unexpected response/,
     );
-  });
-
-  it('sends more than 100 segments as sequential batches of 100', async () => {
-    const input = Array.from({ length: 150 }, (_, i) => `s${i}`);
-    fetchMock
-      .mockResolvedValueOnce(translations(...input.slice(0, 100).map((s) => `a${s}`)))
-      .mockResolvedValueOnce(translations(...input.slice(100).map((s) => `b${s}`)));
-
-    const result = await provider.translate(input, 'en', 'fr');
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(result).toHaveLength(150);
-    expect(result[0]).toBe('as0');
-    expect(result[100]).toBe('bs100');
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).q).toHaveLength(100);
-    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).q).toHaveLength(50);
   });
 
   it('returns an empty array without fetching when there is nothing to translate', async () => {

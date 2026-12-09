@@ -3,7 +3,6 @@ import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
 
 const TRANSLATE_URL = 'https://translation.googleapis.com/language/translate/v2';
-const MAX_BATCH_SIZE = 100;
 const PROVIDER_LABEL = 'Google Translate';
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
@@ -66,7 +65,7 @@ class GoogleTranslationProvider implements TranslationProvider {
   constructor(private readonly options: { apiKey: string }) {}
 
   /**
-   * Translates segments in sequential batches of at most 100 (the Google limit).
+   * Translates all segments in a single request, preserving array order.
    * Matching languages or an empty input short-circuit without a request.
    */
   async translate(segments: readonly string[], from: string, to: string): Promise<string[]> {
@@ -74,31 +73,18 @@ class GoogleTranslationProvider implements TranslationProvider {
 
     const source = GOOGLE_API_CODES[from] ?? from;
     const target = GOOGLE_API_CODES[to] ?? to;
-    const translated: string[] = [];
-    for (let offset = 0; offset < segments.length; offset += MAX_BATCH_SIZE) {
-      const batch = segments.slice(offset, offset + MAX_BATCH_SIZE);
-      translated.push(...(await this.translateBatch(batch, source, target)));
-    }
-    return translated;
-  }
-
-  private async translateBatch(
-    texts: readonly string[],
-    source: string,
-    target: string,
-  ): Promise<string[]> {
     const url = `${TRANSLATE_URL}?key=${encodeURIComponent(this.options.apiKey)}`;
     const response = await fetchWithRetry(
       url,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ q: texts, source, target, format: 'text' }),
+        body: JSON.stringify({ q: segments, source, target, format: 'text' }),
       },
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), texts, response.status);
+    return parseTranslations(await response.json(), segments, response.status);
   }
 }
 

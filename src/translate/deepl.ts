@@ -4,7 +4,6 @@ import type { TranslationProvider } from './provider.js';
 
 const FREE_TRANSLATE_URL = 'https://api-free.deepl.com/v2/translate';
 const PRO_TRANSLATE_URL = 'https://api.deepl.com/v2/translate';
-const MAX_BATCH_SIZE = 50;
 const PROVIDER_LABEL = 'DeepL';
 
 interface DeepLTranslationResponse {
@@ -40,7 +39,7 @@ class DeepLTranslationProvider implements TranslationProvider {
   constructor(private readonly options: { authKey: string }) {}
 
   /**
-   * Translates segments in sequential batches of at most 50 (the DeepL limit).
+   * Translates all segments in a single request, preserving array order.
    * Matching canonical languages or an empty input short-circuit without a
    * request. Source language is omitted so DeepL detects it.
    */
@@ -48,20 +47,8 @@ class DeepLTranslationProvider implements TranslationProvider {
     if (from === to || segments.length === 0) return [...segments];
 
     const target = DEEPL_API_CODES[to] ?? to.toUpperCase();
-    const translated: string[] = [];
-    for (let offset = 0; offset < segments.length; offset += MAX_BATCH_SIZE) {
-      const batch = segments.slice(offset, offset + MAX_BATCH_SIZE);
-      translated.push(...(await this.translateBatch(batch, target)));
-    }
-    return translated;
-  }
-
-  private async translateBatch(
-    texts: readonly string[],
-    target: string,
-  ): Promise<string[]> {
     const body = new URLSearchParams();
-    for (const text of texts) body.append('text', text);
+    for (const text of segments) body.append('text', text);
     body.set('target_lang', target);
 
     const url = this.options.authKey.endsWith(':fx')
@@ -80,7 +67,7 @@ class DeepLTranslationProvider implements TranslationProvider {
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), texts, response.status);
+    return parseTranslations(await response.json(), segments, response.status);
   }
 }
 

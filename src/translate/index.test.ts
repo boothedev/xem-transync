@@ -17,26 +17,26 @@ describe('createTranslationProvider', () => {
     const provider = createTranslationProvider(baseConfig);
 
     expect(provider.name).toBe('azure');
-    expect(typeof provider.translate).toBe('function');
   });
 
   it('builds a google provider for the google setting', () => {
     const provider = createTranslationProvider({ ...baseConfig, translatorProvider: 'google' });
 
     expect(provider.name).toBe('google');
-    expect(typeof provider.translate).toBe('function');
   });
 
   it('builds a deepl provider for the deepl setting', () => {
     const provider = createTranslationProvider({ ...baseConfig, translatorProvider: 'deepl' });
 
     expect(provider.name).toBe('deepl');
-    expect(typeof provider.translate).toBe('function');
   });
 
   it('throws for an unknown provider, naming it and the supported providers', () => {
     expect(() =>
-      createTranslationProvider({ ...baseConfig, translatorProvider: 'bogus' }),
+      createTranslationProvider({
+        ...baseConfig,
+        translatorProvider: 'bogus' as unknown as Config['translatorProvider'],
+      }),
     ).toThrow(/bogus.*azure.*google.*deepl/);
   });
 

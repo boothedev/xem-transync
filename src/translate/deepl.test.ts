@@ -79,7 +79,7 @@ describe('createDeepLTranslationProvider', () => {
     }
   });
 
-  it('posts form-encoded text to the pro endpoint with auth headers', async () => {
+  it('posts all form-encoded text to the pro endpoint in one request', async () => {
     fetchMock.mockResolvedValueOnce(translations('Bonjour', 'Monde'));
 
     const result = await provider.translate(['Hello', 'World'], 'en', 'fr');
@@ -136,6 +136,19 @@ describe('createDeepLTranslationProvider', () => {
     ]);
   });
 
+  it('sends the whole segment array in one request, preserving order', async () => {
+    fetchMock.mockResolvedValueOnce(translations('extrait', 'corps {token:0}'));
+
+    const result = await provider.translate(['snippet', 'body {token:0}'], 'en', 'fr');
+
+    expect(result).toEqual(['extrait', 'corps {token:0}']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(bodyParams(fetchMock.mock.calls[0]![1]).getAll('text')).toEqual([
+      'snippet',
+      'body {token:0}',
+    ]);
+  });
+
   it('does not call DeepL when source and target languages match', async () => {
     const input = ['unchanged', 'text'];
     await expect(provider.translate(input, 'en', 'en')).resolves.toEqual(input);
@@ -176,25 +189,6 @@ describe('createDeepLTranslationProvider', () => {
     await expect(provider.translate(['one', 'two'], 'en', 'fr')).rejects.toThrow(
       /unexpected response/,
     );
-  });
-
-  it('sends more than 50 segments as sequential batches of 50', async () => {
-    const input = Array.from({ length: 120 }, (_, i) => `s${i}`);
-    fetchMock
-      .mockResolvedValueOnce(translations(...input.slice(0, 50).map((s) => `a${s}`)))
-      .mockResolvedValueOnce(translations(...input.slice(50, 100).map((s) => `b${s}`)))
-      .mockResolvedValueOnce(translations(...input.slice(100).map((s) => `c${s}`)));
-
-    const result = await provider.translate(input, 'en', 'fr');
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(result).toHaveLength(120);
-    expect(result[0]).toBe('as0');
-    expect(result[50]).toBe('bs50');
-    expect(result[100]).toBe('cs100');
-    expect(bodyParams(fetchMock.mock.calls[0]![1]).getAll('text')).toHaveLength(50);
-    expect(bodyParams(fetchMock.mock.calls[1]![1]).getAll('text')).toHaveLength(50);
-    expect(bodyParams(fetchMock.mock.calls[2]![1]).getAll('text')).toHaveLength(20);
   });
 
   it('returns an empty array without fetching when there is nothing to translate', async () => {
