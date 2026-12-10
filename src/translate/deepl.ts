@@ -1,6 +1,7 @@
 import { DEEPL_API_CODES, DEEPL_LANGUAGE_CODES, languagesFor } from '../languages.js';
 import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
+import { parseTranslations } from './response.js';
 
 const FREE_TRANSLATE_URL = 'https://api-free.deepl.com/v2/translate';
 const PRO_TRANSLATE_URL = 'https://api.deepl.com/v2/translate';
@@ -8,28 +9,6 @@ const PROVIDER_LABEL = 'DeepL';
 
 interface DeepLTranslationResponse {
   translations?: Array<{ text?: string }>;
-}
-
-function parseTranslations(
-  payload: unknown,
-  inputs: readonly string[],
-  status: number,
-): string[] {
-  const translations = (payload as DeepLTranslationResponse | null)?.translations;
-  if (!Array.isArray(translations) || translations.length !== inputs.length) {
-    throw new Error(`DeepL returned an unexpected response (HTTP ${status})`);
-  }
-
-  return translations.map((item, index) => {
-    const text = item?.text;
-    if (typeof text !== 'string') {
-      throw new Error(`DeepL response is missing translation at index ${index}`);
-    }
-    if (text.trim() === '' && (inputs[index] ?? '').trim() !== '') {
-      throw new Error(`DeepL returned an empty translation at index ${index}`);
-    }
-    return text;
-  });
 }
 
 class DeepLTranslationProvider implements TranslationProvider {
@@ -67,7 +46,16 @@ class DeepLTranslationProvider implements TranslationProvider {
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), segments, response.status);
+    const payload: unknown = await response.json();
+    const translations = (payload as DeepLTranslationResponse | null)?.translations;
+    return parseTranslations(
+      Array.isArray(translations)
+        ? translations.map((item) => item?.text)
+        : undefined,
+      segments,
+      PROVIDER_LABEL,
+      response.status,
+    );
   }
 }
 

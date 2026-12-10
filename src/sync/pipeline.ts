@@ -1,6 +1,6 @@
 import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
 import type { TranslationProvider } from '../translate/provider.js';
-import { extractTokens, fillTokens } from './tokenize.js';
+import { extractTokens, fillTokens, hasTranslatableText } from './tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
 
@@ -167,13 +167,6 @@ function splitBoundaryWhitespace(value: string): BoundaryParts {
     core: value.slice(start, end),
     trailing: value.slice(end),
   };
-}
-
-const TOKEN_PLACEHOLDER = /\{\s*token\s*:\s*\d+\s*\}/gi;
-
-/** True when a template contains real prose rather than only protected tokens. */
-function hasTranslatableText(template: string): boolean {
-  return template.replace(TOKEN_PLACEHOLDER, '').trim() !== '';
 }
 
 async function translateParts(

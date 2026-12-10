@@ -14,6 +14,7 @@ src/
     index.ts            schema, language normalization, prepared statements, query helpers
   discord/
     commands.ts         /sync slash commands and autocomplete
+    channels.ts         cache-first guild channel lookup shared by commands and replies
     events.ts           event handlers, orchestration, per-message queue wiring
     filters.ts          ignore and synced-change predicates
     replies.ts          per-target reply link resolution, bounded copy lookup cache
@@ -30,6 +31,7 @@ src/
     provider.ts         TranslationProvider interface
     index.ts            provider factory
     http.ts             shared 15s-per-attempt timeout, retry, labelled errors
+    response.ts         shared provider response validation
     azure.ts google.ts deepl.ts
 ```
 

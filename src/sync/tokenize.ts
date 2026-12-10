@@ -106,6 +106,11 @@ export function extractTokens(content: string): TokenizedContent {
  */
 const PLACEHOLDER = /\{\s*token\s*:\s*(\d+)\s*\}/gi;
 
+/** True when a template contains real prose rather than only protected tokens. */
+export function hasTranslatableText(template: string): boolean {
+  return template.replace(PLACEHOLDER, '').trim() !== '';
+}
+
 /** Renders every translated token placeholder, refusing to drop content. */
 export function fillTokens(
   translatedTemplate: string,

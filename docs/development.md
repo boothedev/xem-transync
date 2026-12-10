@@ -16,6 +16,7 @@ Database tests use better-sqlite3 directly. Pipeline, render, and tokenize tests
 - `src/discord/list-embed.ts` — `/sync list` embed budget and truncation.
 - `src/discord/webhook-errors.ts` — Discord 10015/10008/10003 taxonomy and gone detection.
 - `src/translate/http.ts` — shared per-attempt timeout, retry budget, and labelled errors.
+- `src/translate/response.ts` — shared provider response shape, missing-translation, and blank-translation validation.
 
 ## Conventions
 

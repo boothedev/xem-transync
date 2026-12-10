@@ -1,6 +1,7 @@
 import { AZURE_API_CODES, AZURE_LANGUAGE_CODES, languagesFor } from '../languages.js';
 import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
+import { parseTranslations } from './response.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
 const PROVIDER_LABEL = 'Azure Translator';
@@ -12,27 +13,6 @@ interface AzureTranslationProviderOptions {
 
 interface AzureTranslationResponse {
   translations?: Array<{ text?: string }>;
-}
-
-function parseTranslations(
-  payload: unknown,
-  inputs: readonly string[],
-  status: number,
-): string[] {
-  if (!Array.isArray(payload) || payload.length !== inputs.length) {
-    throw new Error(`Azure Translator returned an unexpected response (HTTP ${status})`);
-  }
-
-  return payload.map((item, index) => {
-    const text = (item as AzureTranslationResponse | null)?.translations?.[0]?.text;
-    if (typeof text !== 'string') {
-      throw new Error(`Azure Translator response is missing translation at index ${index}`);
-    }
-    if (text.trim() === '' && (inputs[index] ?? '').trim() !== '') {
-      throw new Error(`Azure Translator returned an empty translation at index ${index}`);
-    }
-    return text;
-  });
 }
 
 class AzureTranslationProvider implements TranslationProvider {
@@ -67,7 +47,13 @@ class AzureTranslationProvider implements TranslationProvider {
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), segments, response.status);
+    const payload: unknown = await response.json();
+    const texts = Array.isArray(payload)
+      ? payload.map(
+          (item) => (item as AzureTranslationResponse | null)?.translations?.[0]?.text,
+        )
+      : undefined;
+    return parseTranslations(texts, segments, PROVIDER_LABEL, response.status);
   }
 }
 

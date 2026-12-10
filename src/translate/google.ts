@@ -1,6 +1,7 @@
 import { GOOGLE_API_CODES, GOOGLE_LANGUAGE_CODES, languagesFor } from '../languages.js';
 import { fetchWithRetry } from './http.js';
 import type { TranslationProvider } from './provider.js';
+import { parseTranslations } from './response.js';
 
 const TRANSLATE_URL = 'https://translation.googleapis.com/language/translate/v2';
 const PROVIDER_LABEL = 'Google Translate';
@@ -34,30 +35,6 @@ interface GoogleTranslationResponse {
   data?: { translations?: Array<{ translatedText?: string }> };
 }
 
-function parseTranslations(
-  payload: unknown,
-  inputs: readonly string[],
-  status: number,
-): string[] {
-  const translations = (payload as GoogleTranslationResponse | null)?.data?.translations;
-  if (!Array.isArray(translations) || translations.length !== inputs.length) {
-    throw new Error(`Google Translate returned an unexpected response (HTTP ${status})`);
-  }
-
-  return translations.map((item, index) => {
-    const raw = item?.translatedText;
-    if (typeof raw !== 'string') {
-      throw new Error(`Google Translate response is missing translation at index ${index}`);
-    }
-
-    const text = decodeHtmlEntities(raw);
-    if (text.trim() === '' && (inputs[index] ?? '').trim() !== '') {
-      throw new Error(`Google Translate returned an empty translation at index ${index}`);
-    }
-    return text;
-  });
-}
-
 class GoogleTranslationProvider implements TranslationProvider {
   readonly name = 'google';
   readonly languages = languagesFor(GOOGLE_LANGUAGE_CODES);
@@ -84,7 +61,15 @@ class GoogleTranslationProvider implements TranslationProvider {
       { label: PROVIDER_LABEL },
     );
 
-    return parseTranslations(await response.json(), segments, response.status);
+    const payload: unknown = await response.json();
+    const translations = (payload as GoogleTranslationResponse | null)?.data?.translations;
+    const texts = Array.isArray(translations)
+      ? translations.map((item) => {
+          const raw = item?.translatedText;
+          return typeof raw === 'string' ? decodeHtmlEntities(raw) : undefined;
+        })
+      : undefined;
+    return parseTranslations(texts, segments, PROVIDER_LABEL, response.status);
   }
 }
 
