@@ -59,13 +59,18 @@ describe('sync command definition', () => {
     expect(create?.options).toHaveLength(1);
   });
 
-  it('defines bind with channel, autocompleted existing group and autocompleted language', () => {
+  it('defines bind with autocompleted group and language plus an optional channel', () => {
     const bind = subcommand('bind');
     const channel = option(bind, 'channel');
     const group = option(bind, 'group');
     const language = option(bind, 'language');
 
-    expect(channel).toMatchObject({ type: 7, required: true, channel_types: [0, 5] });
+    expect(bind?.options?.map((candidate) => candidate.name)).toEqual([
+      'group',
+      'language',
+      'channel',
+    ]);
+    expect(channel).toMatchObject({ type: 7, required: false, channel_types: [0, 5] });
     expect(group).toMatchObject({
       type: 3,
       required: true,

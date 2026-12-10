@@ -47,14 +47,7 @@ const syncCommand = new SlashCommandBuilder()
   .addSubcommand((subcommand) =>
     subcommand
       .setName('bind')
-      .setDescription('Bind a channel to an existing sync group')
-      .addChannelOption((option) =>
-        option
-          .setName('channel')
-          .setDescription('Channel to bind')
-          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-          .setRequired(true),
-      )
+      .setDescription('Bind the current channel, or a chosen channel, to an existing sync group')
       .addStringOption((option) =>
         option
           .setName('group')
@@ -70,6 +63,13 @@ const syncCommand = new SlashCommandBuilder()
           .setDescription('Language code (autocompleted)')
           .setAutocomplete(true)
           .setRequired(true),
+      )
+      .addChannelOption((option) =>
+        option
+          .setName('channel')
+          .setDescription('Channel to bind (defaults to this channel)')
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setRequired(false),
       ),
   )
   .addSubcommand((subcommand) => {
@@ -313,10 +313,24 @@ async function handleBind(
   const guild = interaction.guild;
   if (guild === null) return;
 
-  const channel = interaction.options.getChannel('channel', true, [
+  const explicitChannel = interaction.options.getChannel('channel', false, [
     ChannelType.GuildText,
     ChannelType.GuildAnnouncement,
   ]);
+  const resolved = explicitChannel ?? interaction.channel;
+  const channel =
+    resolved !== null &&
+    (resolved.type === ChannelType.GuildText || resolved.type === ChannelType.GuildAnnouncement)
+      ? resolved
+      : null;
+  if (channel === null) {
+    await interaction.reply({
+      content:
+        "This channel can't be bound. Run the command in a text or announcement channel, or pass the channel option.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
 
   const groupName = interaction.options.getString('group', true).trim();
   if (groupName.length === 0) {

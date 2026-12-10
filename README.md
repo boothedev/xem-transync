@@ -107,7 +107,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 | `/sync create <group>` | Create a group (1–32 characters). Errors if it already exists. |
 | `/sync rename <group> <new-name>` | Rename an existing group (autocompleted). |
 | `/sync delete <group>` | Delete a group, its channel bindings, webhooks, and copies (autocompleted). |
-| `/sync bind <channel> <group> <language>` | Bind a channel to an existing group with its language (autocompleted). Unknown group names are rejected; rebinding a bound channel moves it. |
+| `/sync bind <group> <language> [channel]` | Bind a channel to an existing group with its language (autocompleted); omit `channel` to bind the channel the command is run in. Omitting `channel` only works in text and announcement channels — in a thread or voice channel, pass `channel` explicitly. Unknown group names are rejected; rebinding a bound channel moves it. |
 | `/sync bind-bulk <group> <channel-1> <language-1> ... <channel-12> <language-12>` | Bind up to 12 channels to one existing group in a single invocation, each with its own language (autocompleted). Invalid group or language, or a duplicate channel, rejects the whole command. |
 | `/sync unbind <channel>` | Remove a channel's binding, its webhook, and copies involving it. |
 | `/sync list` | Show groups with their channels and languages (truncated to Discord embed limits). |
@@ -116,8 +116,10 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 ```
 /sync create team
-/sync bind #english team en
-/sync bind #french team fr
+# run in #english — binds the current channel:
+/sync bind team en
+# or name the channel explicitly:
+/sync bind team fr #french
 /sync bind-bulk team #english en #french fr
 /sync rename team international
 ```

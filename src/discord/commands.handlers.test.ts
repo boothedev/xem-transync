@@ -1,4 +1,9 @@
-import { MessageFlags, type ChatInputCommandInteraction, type Guild } from 'discord.js';
+import {
+  ChannelType,
+  MessageFlags,
+  type ChatInputCommandInteraction,
+  type Guild,
+} from 'discord.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const wh = vi.hoisted(() => ({
@@ -36,6 +41,7 @@ const provider: TranslationProvider = {
 interface FakeChannel {
   id: string;
   name: string;
+  type?: ChannelType;
 }
 
 function makeGuild(channels: Record<string, FakeChannel> = {}): Guild {
@@ -52,6 +58,7 @@ interface InteractionOptions {
   subcommand?: string;
   strings?: Record<string, string>;
   channel?: FakeChannel;
+  currentChannel?: FakeChannel;
   channels?: Record<string, FakeChannel>;
   focused?: { name: string; value: string };
   autocomplete?: boolean;
@@ -74,13 +81,25 @@ function interaction(options: InteractionOptions): {
     commandName: 'sync',
     guild,
     guildId: guild.id,
+    channel:
+      options.currentChannel === undefined
+        ? null
+        : {
+            ...options.currentChannel,
+            type: options.currentChannel.type ?? ChannelType.GuildText,
+          },
     isAutocomplete: () => options.autocomplete === true,
     isChatInputCommand: () => options.autocomplete !== true,
     inCachedGuild: () => options.cached !== false,
     options: {
       getSubcommand: () => options.subcommand,
       getString: (name: string) => options.strings?.[name] ?? null,
-      getChannel: (name: string) => options.channels?.[name] ?? options.channel ?? null,
+      getChannel: (name: string) => {
+        const channel = options.channels?.[name] ?? options.channel;
+        return channel === undefined
+          ? null
+          : { ...channel, type: channel.type ?? ChannelType.GuildText };
+      },
       getFocused: () => options.focused ?? { name: '', value: '' },
     },
     reply,
@@ -161,6 +180,80 @@ describe('/sync bind', () => {
     expect(getChannel(channel.id)).toMatchObject({ group_id: second.id, lang: 'fr' });
     expect(bind.reply).toHaveBeenCalledWith({
       content: 'Bound #general to group "second" (French/fr).',
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('binds the invocation channel when no channel option is given', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const currentChannel = { id: 'chan-2', name: 'news', type: ChannelType.GuildText };
+
+    const bind = interaction({
+      subcommand: 'bind',
+      currentChannel,
+      strings: { group: group.name, language: 'fr' },
+    });
+    await handleInteraction(bind.value, provider);
+
+    expect(getChannel(currentChannel.id)).toMatchObject({ group_id: group.id, lang: 'fr' });
+    expect(bind.reply).toHaveBeenCalledWith({
+      content: 'Bound #news to group "team" (French/fr).',
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('rejects an invocation channel that is not a text or announcement channel', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const thread = { id: 'thread-1', name: 'thread', type: ChannelType.PublicThread };
+
+    const bind = interaction({
+      subcommand: 'bind',
+      currentChannel: thread,
+      strings: { group: group.name, language: 'en' },
+    });
+    await handleInteraction(bind.value, provider);
+
+    expect(bind.reply).toHaveBeenCalledWith({
+      content:
+        "This channel can't be bound. Run the command in a text or announcement channel, or pass the channel option.",
+      flags: MessageFlags.Ephemeral,
+    });
+    expect(getChannel(thread.id)).toBeUndefined();
+  });
+
+  it('rejects a missing invocation channel', async () => {
+    const group = insertGroup('guild-1', 'team');
+
+    const bind = interaction({
+      subcommand: 'bind',
+      strings: { group: group.name, language: 'en' },
+    });
+    await handleInteraction(bind.value, provider);
+
+    expect(bind.reply).toHaveBeenCalledWith({
+      content:
+        "This channel can't be bound. Run the command in a text or announcement channel, or pass the channel option.",
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('prefers an explicit channel option over an unsupported invocation channel', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const target = { id: 'chan-1', name: 'general', type: ChannelType.GuildText };
+    const thread = { id: 'thread-1', name: 'thread', type: ChannelType.PublicThread };
+
+    const bind = interaction({
+      subcommand: 'bind',
+      channel: target,
+      currentChannel: thread,
+      strings: { group: group.name, language: 'en' },
+    });
+    await handleInteraction(bind.value, provider);
+
+    expect(getChannel(target.id)).toMatchObject({ group_id: group.id, lang: 'en' });
+    expect(getChannel(thread.id)).toBeUndefined();
+    expect(bind.reply).toHaveBeenCalledWith({
+      content: 'Bound #general to group "team" (English/en).',
       flags: MessageFlags.Ephemeral,
     });
   });
