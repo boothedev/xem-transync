@@ -130,7 +130,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 
 - Each eligible message in a bound channel is translated into every sibling channel's language and reposted via a per-channel webhook as the original author.
 - **Edits** update the copies; **deletes** remove them.
-- **Replies** include a blockquote quoting the referenced message, linked back to the original.
+- **Replies** include a blockquote quoting the referenced message, linked to that message's translated copy in the channel, or to the original when there is no copy.
 - **Media**: custom emoji and stickers become clickable links, attachments and voice messages become bare URLs. Nothing is re-uploaded.
 - Bots, webhooks, and thread messages are ignored, and the bot never translates its own copies.
 

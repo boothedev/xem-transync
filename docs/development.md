@@ -9,7 +9,8 @@ Database tests use better-sqlite3 directly. Pipeline, render, and tokenize tests
 ## Module seams
 
 - `src/discord/filters.ts` — ignore and synced-change predicates.
-- `src/discord/replies.ts` — reply quotes from the original source message, plus non-text labels.
+- `src/discord/channels.ts` — cache-first guild channel lookup shared by commands and replies.
+- `src/discord/replies.ts` — reply quotes from the original source message, per-target link resolution with a bounded copy lookup cache, plus non-text labels.
 - `src/discord/message-queue.ts` — per-message-id serialization.
 - `src/discord/chunk-plan.ts` — pure edit/delete/send chunk reconciliation.
 - `src/discord/list-embed.ts` — `/sync list` embed budget and truncation.

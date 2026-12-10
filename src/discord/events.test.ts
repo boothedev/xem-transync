@@ -47,6 +47,7 @@ import {
   getChannel,
   getCopiesBySourceMessage,
   getGroupsByGuild,
+  insertCopy,
   insertGroup,
   upsertChannel,
 } from '../db/index.js';
@@ -58,6 +59,7 @@ import {
   handleMessageUpdate,
   registerEventHandlers,
 } from './events.js';
+import { clearReplyCache } from './replies.js';
 
 const SOURCE = 'chan-en';
 const TARGET = 'chan-fr';
@@ -184,6 +186,7 @@ async function drain(rounds = 12): Promise<void> {
 
 beforeEach(() => {
   db.exec('DELETE FROM copies; DELETE FROM webhooks; DELETE FROM channels; DELETE FROM groups;');
+  clearReplyCache();
   wh.ensureWebhook.mockReset();
   wh.ensureWebhook.mockResolvedValue({});
   wh.send.mockReset();
@@ -284,6 +287,92 @@ describe('handleMessageCreate', () => {
     expect(getCopiesBySourceMessage('message-1')).toEqual([
       expect.objectContaining({ target_message_id: 'partial-1', target_channel_id: TARGET }),
     ]);
+  });
+
+  it('links a reply quote to the root copy in the target channel', async () => {
+    setupGroup([TARGET]);
+    const sourceChannel = makeChannel(SOURCE);
+    const targetChannel = makeChannel(TARGET);
+    const guild = makeGuild(
+      new Map<string, FakeChannel>([
+        [SOURCE, sourceChannel],
+        [TARGET, targetChannel],
+      ]),
+    );
+
+    const referenced = makeMessage({
+      id: 'ref-en',
+      content: 'bonjour',
+      guild,
+      channel: sourceChannel,
+      authorId: 'copy-author',
+    });
+    sourceChannel.messages.fetch.mockImplementation(async (id: string) => {
+      if (id === 'ref-en') return referenced;
+      throw new Error('not found');
+    });
+    const sourceMessage = makeMessage({
+      id: 'root-fr',
+      content: 'hello',
+      guild,
+      channel: targetChannel,
+      authorId: 'root-author',
+    });
+    targetChannel.messages.fetch.mockImplementation(async (id: string) => {
+      if (id === 'root-fr') return sourceMessage;
+      throw new Error('not found');
+    });
+
+    insertCopy({
+      source_message_id: 'root-fr',
+      source_channel_id: TARGET,
+      source_author_id: 'root-author',
+      target_channel_id: SOURCE,
+      target_message_id: 'ref-en',
+    });
+
+    const { provider } = fakeProvider();
+    const message = makeMessage({
+      id: 'reply-1',
+      guild,
+      channel: sourceChannel,
+      referenceId: 'ref-en',
+    });
+
+    await handleMessageCreate(message, provider);
+
+    const chunk = wh.send.mock.calls[0]![1][0]!;
+    expect(chunk).toContain('https://discord.com/channels/guild-1/chan-fr/root-fr');
+    expect(chunk).toContain('<@root-author>');
+  });
+
+  it('links a plain reply quote to the referenced message itself', async () => {
+    setupGroup([TARGET]);
+    const sourceChannel = makeChannel(SOURCE);
+    const guild = makeGuild(new Map<string, FakeChannel>([[SOURCE, sourceChannel]]));
+
+    const referenced = makeMessage({
+      id: 'plain-ref',
+      content: 'salut',
+      guild,
+      channel: sourceChannel,
+      authorId: 'plain-author',
+    });
+    sourceChannel.messages.fetch.mockResolvedValue(referenced);
+
+    const { provider } = fakeProvider();
+    const message = makeMessage({
+      id: 'reply-2',
+      guild,
+      channel: sourceChannel,
+      referenceId: 'plain-ref',
+    });
+
+    await handleMessageCreate(message, provider);
+
+    const chunk = wh.send.mock.calls[0]![1][0]!;
+    expect(chunk).toContain('https://discord.com/channels/guild-1/chan-en/plain-ref');
+    expect(chunk).toContain('<@plain-author>');
   });
 });
 

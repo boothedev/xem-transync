@@ -171,8 +171,12 @@ const insertCopyStmt = db.prepare<[string, string, string, string, string], Copy
 const getCopiesBySourceStmt = db.prepare<[string], Copy>(
   'SELECT * FROM copies WHERE source_message_id = ? ORDER BY id ASC',
 );
-const getCopiesByTargetStmt = db.prepare<[string], Copy>(
-  'SELECT * FROM copies WHERE target_message_id = ? ORDER BY id ASC',
+const getCopyByTargetStmt = db.prepare<[string], Copy>(
+  'SELECT * FROM copies WHERE target_message_id = ? ORDER BY id ASC LIMIT 1',
+);
+const getCopyBySourceAndTargetStmt = db.prepare<[string, string], Copy>(
+  `SELECT * FROM copies WHERE source_message_id = ? AND target_channel_id = ?
+   ORDER BY id ASC LIMIT 1`,
 );
 const deleteCopyStmt = db.prepare<[number]>('DELETE FROM copies WHERE id = ?');
 const deleteCopiesByTargetStmt = db.prepare<[string]>(
@@ -342,9 +346,17 @@ export function getCopiesBySourceMessage(sourceMessageId: string): Copy[] {
   return getCopiesBySourceStmt.all(sourceMessageId);
 }
 
-/** Copies whose target is the given message (at most one in practice). */
-export function getCopiesByTargetMessage(targetMessageId: string): Copy[] {
-  return getCopiesByTargetStmt.all(targetMessageId);
+/** The copy whose target is the given message, or undefined. */
+export function getCopyByTargetMessage(targetMessageId: string): Copy | undefined {
+  return getCopyByTargetStmt.get(targetMessageId);
+}
+
+/** Oldest copy of a source message delivered to a channel, or undefined. */
+export function getCopyBySourceAndTarget(
+  sourceMessageId: string,
+  targetChannelId: string,
+): Copy | undefined {
+  return getCopyBySourceAndTargetStmt.get(sourceMessageId, targetChannelId);
 }
 
 /** Deletes one copy row by primary key. */

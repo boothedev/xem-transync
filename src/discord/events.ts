@@ -27,7 +27,12 @@ import type { TranslationProvider } from '../translate/provider.js';
 import { planChunkChanges } from './chunk-plan.js';
 import { hasSyncedChanges, isIgnored } from './filters.js';
 import { createKeyedQueue } from './message-queue.js';
-import { resolveReply, type ResolvedReply } from './replies.js';
+import {
+  rememberCopy,
+  replyLinkFor,
+  resolveReply,
+  type ResolvedReply,
+} from './replies.js';
 import { isGoneError, isUnknownMessageError } from './webhook-errors.js';
 import {
   deleteChannelWebhook,
@@ -40,6 +45,7 @@ import {
 function syncedInput(
   message: Message,
   guildId: string,
+  targetChannelId: string,
   from: string,
   to: string,
   reply: ResolvedReply | null,
@@ -60,7 +66,19 @@ function syncedInput(
     to,
   };
 
-  return reply === null ? { ...base, replyPrefix: '' } : { ...base, reply: { guildId, ...reply } };
+  if (reply === null) return { ...base, replyPrefix: '' };
+
+  const link = replyLinkFor(reply, targetChannelId);
+  return {
+    ...base,
+    reply: {
+      guildId,
+      authorId: reply.authorId,
+      channelId: link.channelId,
+      messageId: link.messageId,
+      snippet: reply.snippet,
+    },
+  };
 }
 
 function identity(message: Message): { username: string; avatarUrl: string } {
@@ -71,13 +89,14 @@ function identity(message: Message): { username: string; avatarUrl: string } {
 }
 
 function recordCopy(message: Message, targetChannelId: string, targetMessageId: string): void {
-  insertCopy({
+  const copy = insertCopy({
     source_message_id: message.id,
     source_channel_id: message.channelId,
     source_author_id: message.author.id,
     target_channel_id: targetChannelId,
     target_message_id: targetMessageId,
   });
+  rememberCopy(copy);
 }
 
 async function reportFailure(
@@ -108,7 +127,7 @@ async function syncToTarget(
 
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
-    syncedInput(message, guildId, source.lang, target.lang, reply),
+    syncedInput(message, guildId, target.channel_id, source.lang, target.lang, reply),
     provider,
   );
 
@@ -207,7 +226,7 @@ async function updateTarget(
 
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
-    syncedInput(message, guildId, source.lang, target.lang, reply),
+    syncedInput(message, guildId, targetChannelId, source.lang, target.lang, reply),
     provider,
   );
   const plan = planChunkChanges(rows, parts.chunks.length);

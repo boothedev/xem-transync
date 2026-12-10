@@ -24,7 +24,7 @@ The original text is never posted, and posts are not re-uploaded; translations a
 
 ## Replies
 
-A reply copy starts with a blockquote pointing at the original message:
+A reply copy starts with a blockquote pointing at the referenced message in the target channel:
 
 ```md
 > <@123456789> [translated quoted text](https://discord.com/channels/<guild>/<channel>/<message>)
@@ -33,8 +33,8 @@ A reply copy starts with a blockquote pointing at the original message:
 - The referenced author is shown as a user mention.
 - The quoted snippet is flattened to plain text before translation: user, role, and channel mentions become `@name` / `#name`, custom emoji become `:name:`, spoiler markers are removed, and newlines collapse to spaces.
 - The snippet is truncated at 280 characters with an ellipsis.
-- The quote is a masked link to the real original message, not to the copy.
-- If the replied-to message is itself a copy delivered by the bot, the quote comes from the **original source message** — its content, author, and jump link — so the rendered copy is not translated a second time. If the source message cannot be fetched, the copy's content is used as a fallback.
+- The quote links to the referenced message's translated copy in the channel where the reply is posted; when that channel is the referenced message's own channel, it links to the source message itself. If the target channel has no copy — the referenced message is outside the group or was never synced — the link falls back to the original source message.
+- If the replied-to message is itself a copy delivered by the bot, the quote's text comes from the **original source message**, so the rendered copy is not translated a second time. If the source message cannot be fetched, the copy's content is used as a fallback.
 - When the referenced message has no text, the quote uses a small label instead: `attachment` for an attachment-only message, `sticker` for a sticker-only message, or `message` when there is nothing else. The label is translated and rendered as the quote's link text.
 
 ## Emoji, stickers, attachments, and voice

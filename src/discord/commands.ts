@@ -24,6 +24,7 @@ import {
   type Group,
 } from '../db/index.js';
 import type { TranslationProvider } from '../translate/provider.js';
+import { resolveGuildChannel } from './channels.js';
 import { buildSyncListEmbed, MAX_EMBED_FIELDS, type SyncListEntry } from './list-embed.js';
 import { deleteChannelWebhook } from './webhooks.js';
 
@@ -577,9 +578,7 @@ async function handleList(
     const lines: string[] = [];
 
     for (const channel of channels) {
-      const cached = guild.channels.cache.get(channel.channel_id);
-      const resolved =
-        cached ?? (await guild.channels.fetch(channel.channel_id).catch(() => null));
+      const resolved = await resolveGuildChannel(guild, channel.channel_id);
       const name = resolved?.name ?? channel.channel_id;
       const languageName = provider.languages.get(channel.lang) ?? channel.lang;
       lines.push(`#${name} — ${languageName} (${channel.lang})`);

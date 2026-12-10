@@ -16,7 +16,7 @@ src/
     commands.ts         /sync slash commands and autocomplete
     events.ts           event handlers, orchestration, per-message queue wiring
     filters.ts          ignore and synced-change predicates
-    replies.ts          source-message reply quoting, non-text quote labels
+    replies.ts          per-target reply link resolution, bounded copy lookup cache
     message-queue.ts    keyed serialization of tasks by message id
     chunk-plan.ts       pure edit/delete/send chunk reconciliation plan
     list-embed.ts       embed-budgeted /sync list rendering
@@ -92,7 +92,8 @@ Handler failures are logged and never crash the process. There is no startup, of
 The `copies` table is what makes propagation possible:
 
 - An edit or delete by source message id reads all copies through `source_message_id`.
-- A reply that references a delivered copy looks it up through `target_message_id`. The quote is built from the **original source message** where it can be fetched, so its text is not the rendered copy translated a second time; the author and jump link always point at the source. If the source cannot be fetched, the copy's content is used as a fallback.
+- A reply that references a delivered copy looks it up through `target_message_id` to find its source. For each target channel, the bot then looks up the copy of that source in the target channel through `(source_message_id, target_channel_id)` and links the quote to its `target_message_id`; when the target channel is the source message's own channel, the source message id is used directly. The link falls back to the original source message when the target channel has no such copy, for example when the reference is outside the group or the message was never synced. The quote's snippet is still built from the **original source message**, so the rendered copy is not translated a second time; if the source cannot be fetched, the copy's content is used as a fallback.
+- Copy lookups are cached in a bounded in-memory LRU (1000 entries) that also caches misses, so repeated replies do not hit SQLite; the database remains the source of truth, and newly recorded copies prime the cache.
 - A reference with no text quotes a small label instead: `attachment`, `sticker`, or `message`.
 - Deleting a delivered copy on its own removes only that copy row; it does not cascade to the source or siblings.
 

@@ -5,7 +5,11 @@ import { buildReplyPrefix } from '../sync/pipeline.js';
 import {
   ATTACHMENT_QUOTE_LABEL,
   EMPTY_QUOTE_LABEL,
+  REPLY_CACHE_MAX_ENTRIES,
   STICKER_QUOTE_LABEL,
+  clearReplyCache,
+  rememberCopy,
+  replyLinkFor,
   resolveReply,
   snippetForMessage,
 } from './replies.js';
@@ -68,6 +72,7 @@ function fakeMessage(options: {
 
 beforeEach(() => {
   db.exec('DELETE FROM copies;');
+  clearReplyCache();
 });
 
 describe('resolveReply', () => {
@@ -91,8 +96,8 @@ describe('resolveReply', () => {
 
     expect(reply).toEqual({
       authorId: 'ref-author',
-      channelId: 'source',
-      messageId: 'ref',
+      sourceChannelId: 'source',
+      sourceMessageId: 'ref',
       snippet: 'hi @Alice in #2 @Mods',
     });
   });
@@ -130,8 +135,8 @@ describe('resolveReply', () => {
 
     expect(reply).toEqual({
       authorId: 'source-author',
-      channelId: 'source-channel',
-      messageId: 'source-message',
+      sourceChannelId: 'source-channel',
+      sourceMessageId: 'source-message',
       snippet: 'hello @Alice',
     });
     expect(sourceChannel.messages.fetch).toHaveBeenCalledWith('source-message');
@@ -164,8 +169,8 @@ describe('resolveReply', () => {
 
     expect(reply).toEqual({
       authorId: 'source-author',
-      channelId: 'source-channel',
-      messageId: 'source-message',
+      sourceChannelId: 'source-channel',
+      sourceMessageId: 'source-message',
       snippet: 'bonjour',
     });
   });
@@ -196,5 +201,101 @@ describe('resolveReply', () => {
       snippet: ATTACHMENT_QUOTE_LABEL,
     });
     expect(prefix).toBe('> <@author> [attachment](https://discord.com/channels/g/channel/message)\n');
+  });
+});
+
+describe('replyLinkFor', () => {
+  const reply = {
+    authorId: 'author',
+    sourceChannelId: 'other-channel',
+    sourceMessageId: 'source-message',
+    snippet: 'hello',
+  };
+
+  const copyRow = {
+    source_message_id: 'source-message',
+    source_channel_id: 'other-channel',
+    source_author_id: 'author',
+    target_channel_id: 'target-channel',
+    target_message_id: 'copy-1',
+  };
+
+  const sourceLink = { channelId: 'other-channel', messageId: 'source-message' };
+
+  it('returns the source link when the target is the source channel', () => {
+    insertCopy(copyRow);
+    expect(replyLinkFor(reply, 'other-channel')).toEqual(sourceLink);
+  });
+
+  it('returns the copy delivered to the target channel', () => {
+    insertCopy(copyRow);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual({
+      channelId: 'target-channel',
+      messageId: 'copy-1',
+    });
+  });
+
+  it('falls back to the source link when no copy reached the target', () => {
+    expect(replyLinkFor(reply, 'target-channel')).toEqual(sourceLink);
+  });
+
+  it('serves cached misses until a copy is remembered', () => {
+    expect(replyLinkFor(reply, 'target-channel')).toEqual(sourceLink);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual(sourceLink);
+
+    const copy = insertCopy(copyRow);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual(sourceLink);
+
+    rememberCopy(copy);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual({
+      channelId: 'target-channel',
+      messageId: 'copy-1',
+    });
+  });
+
+  it('keeps the oldest copy for the source/target key across chunks', () => {
+    rememberCopy({
+      id: 1,
+      source_message_id: 'source-message',
+      source_channel_id: 'other-channel',
+      source_author_id: 'author',
+      target_channel_id: 'target-channel',
+      target_message_id: 'copy-1',
+    });
+    rememberCopy({
+      id: 2,
+      source_message_id: 'source-message',
+      source_channel_id: 'other-channel',
+      source_author_id: 'author',
+      target_channel_id: 'target-channel',
+      target_message_id: 'copy-2',
+    });
+
+    expect(replyLinkFor(reply, 'target-channel')).toEqual({
+      channelId: 'target-channel',
+      messageId: 'copy-1',
+    });
+  });
+
+  it('evicts the oldest cached copies beyond capacity', () => {
+    for (let index = 0; index <= REPLY_CACHE_MAX_ENTRIES; index += 1) {
+      rememberCopy({
+        id: index,
+        source_message_id: `source-${index}`,
+        source_channel_id: 'other-channel',
+        source_author_id: 'author',
+        target_channel_id: 'target-channel',
+        target_message_id: `copy-${index}`,
+      });
+    }
+
+    expect(replyLinkFor({ ...reply, sourceMessageId: 'source-0' }, 'target-channel')).toEqual({
+      channelId: 'other-channel',
+      messageId: 'source-0',
+    });
+    expect(replyLinkFor({ ...reply, sourceMessageId: 'source-1000' }, 'target-channel')).toEqual({
+      channelId: 'target-channel',
+      messageId: 'copy-1000',
+    });
   });
 });
