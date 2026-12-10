@@ -36,12 +36,13 @@ function subcommand(name: string): CommandOption | undefined {
 }
 
 describe('sync command definition', () => {
-  it('registers one guild-admin /sync root with create, bind, rename, unbind, delete and list', () => {
+  it('registers one guild-admin /sync root with create, bind, bind-bulk, rename, unbind, delete and list', () => {
     expect(sync.name).toBe('sync');
     expect(sync.default_member_permissions).toBe('32'); // ManageGuild
     expect(sync.options?.map((sub) => sub.name)).toEqual([
       'create',
       'bind',
+      'bind-bulk',
       'rename',
       'unbind',
       'delete',
@@ -73,6 +74,35 @@ describe('sync command definition', () => {
       max_length: 32,
     });
     expect(language).toMatchObject({ type: 3, required: true, autocomplete: true });
+  });
+
+  it('defines bind-bulk with 25 options pairing 12 channels with 12 languages', () => {
+    const bindBulk = subcommand('bind-bulk');
+    const expectedNames = [
+      'group',
+      ...Array.from({ length: 12 }, (_, index) => [
+        `channel-${index + 1}`,
+        `language-${index + 1}`,
+      ]).flat(),
+    ];
+
+    expect(bindBulk?.options?.map((candidate) => candidate.name)).toEqual(expectedNames);
+    expect(bindBulk?.options).toHaveLength(25);
+    expect(option(bindBulk, 'group')).toMatchObject({
+      type: 3,
+      required: true,
+      autocomplete: true,
+      min_length: 1,
+      max_length: 32,
+    });
+
+    for (let index = 1; index <= 12; index += 1) {
+      const channel = option(bindBulk, `channel-${index}`);
+      const language = option(bindBulk, `language-${index}`);
+
+      expect(channel).toMatchObject({ type: 7, channel_types: [0, 5], required: index === 1 });
+      expect(language).toMatchObject({ type: 3, autocomplete: true, required: index === 1 });
+    }
   });
 
   it('defines rename with an autocompleted group and a plain new-name', () => {

@@ -20,6 +20,7 @@ import {
   insertGroup,
   renameGroup,
   upsertChannel,
+  upsertChannels,
   type Group,
 } from '../db/index.js';
 import type { TranslationProvider } from '../translate/provider.js';
@@ -71,6 +72,39 @@ const syncCommand = new SlashCommandBuilder()
           .setRequired(true),
       ),
   )
+  .addSubcommand((subcommand) => {
+    subcommand
+      .setName('bind-bulk')
+      .setDescription('Bind up to 12 channels to an existing sync group')
+      .addStringOption((option) =>
+        option
+          .setName('group')
+          .setDescription('Existing group (autocompleted)')
+          .setAutocomplete(true)
+          .setMinLength(1)
+          .setMaxLength(32)
+          .setRequired(true),
+      );
+
+    for (let index = 1; index <= 12; index += 1) {
+      subcommand.addChannelOption((option) =>
+        option
+          .setName(`channel-${index}`)
+          .setDescription(`Channel to bind (pair ${index})`)
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setRequired(index === 1),
+      );
+      subcommand.addStringOption((option) =>
+        option
+          .setName(`language-${index}`)
+          .setDescription(`Language for channel-${index} (autocompleted)`)
+          .setAutocomplete(true)
+          .setRequired(index === 1),
+      );
+    }
+
+    return subcommand;
+  })
   .addSubcommand((subcommand) =>
     subcommand
       .setName('rename')
@@ -184,7 +218,7 @@ async function handleAutocomplete(
 
   const focused = interaction.options.getFocused(true);
 
-  if (focused.name === 'language') {
+  if (focused.name === 'language' || /^language-\d+$/.test(focused.name)) {
     await interaction.respond(languageChoices(provider.languages, String(focused.value)));
     return;
   }
@@ -319,6 +353,148 @@ async function handleBind(
   });
 }
 
+const MAX_MESSAGE_CONTENT = 2_000;
+
+interface BulkPair {
+  index: number;
+  channel: { id: string; name: string };
+  language: string;
+}
+
+/**
+ * Builds the `/sync bind-bulk` reply within Discord's content limit, dropping
+ * whole channel lines and noting how many were omitted when needed.
+ */
+function bulkBindSummary(
+  groupName: string,
+  pairs: readonly BulkPair[],
+  languages: ReadonlyMap<string, string>,
+): string {
+  const header = `Bound ${pairs.length} channel${pairs.length === 1 ? '' : 's'} to group "${groupName}".`;
+  const lines = pairs.map(
+    (pair) => `#${pair.channel.name} — ${languageLabel(pair.language, languages)}`,
+  );
+
+  const build = (included: number): string => {
+    const omitted = lines.length - included;
+    const suffix =
+      omitted === 0 ? '' : `\n…and ${omitted} more channel${omitted === 1 ? '' : 's'}.`;
+    return `${header}\n${lines.slice(0, included).join('\n')}${suffix}`;
+  };
+
+  let included = lines.length;
+  let summary = build(included);
+  while (summary.length > MAX_MESSAGE_CONTENT && included > 0) {
+    included -= 1;
+    summary = build(included);
+  }
+  return summary;
+}
+
+async function handleBindBulk(
+  interaction: ChatInputCommandInteraction<'cached'>,
+  provider: TranslationProvider,
+): Promise<void> {
+  const guild = interaction.guild;
+  if (guild === null) return;
+
+  const groupName = interaction.options.getString('group', true).trim();
+  if (groupName.length === 0) {
+    await interaction.reply({ content: 'Group name cannot be empty.', flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  const group = getGroupByName(guild.id, groupName);
+  if (group === undefined) {
+    await interaction.reply({
+      content: `No group named "${groupName}". Create it with /sync create first.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const pairs: BulkPair[] = [];
+  let incomplete: string | undefined;
+
+  for (let index = 1; index <= 12; index += 1) {
+    const channel = interaction.options.getChannel(`channel-${index}`, false, [
+      ChannelType.GuildText,
+      ChannelType.GuildAnnouncement,
+    ]);
+    const language = interaction.options.getString(`language-${index}`);
+
+    if (channel === null && language === null) continue;
+
+    if (channel === null) {
+      incomplete ??= `Pair ${index} is incomplete: choose a channel for language "${language}".`;
+      continue;
+    }
+
+    if (language === null) {
+      incomplete ??= `Pair ${index} is incomplete: choose a language for #${channel.name}.`;
+      continue;
+    }
+
+    pairs.push({ index, channel, language });
+  }
+
+  if (incomplete !== undefined) {
+    const content =
+      pairs.length === 0
+        ? `${incomplete} Add at least one complete channel/language pair.`
+        : incomplete;
+    await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (pairs.length === 0) {
+    await interaction.reply({
+      content: 'Add at least one channel/language pair, e.g. channel-1 and language-1.',
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  const seen = new Set<string>();
+  for (const pair of pairs) {
+    if (seen.has(pair.channel.id)) {
+      await interaction.reply({
+        content: `#${pair.channel.name} appears in more than one pair.`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    seen.add(pair.channel.id);
+  }
+
+  const resolved: BulkPair[] = [];
+  for (const pair of pairs) {
+    const language = resolveLanguageCode(pair.language, provider.languages);
+    if (language === undefined) {
+      await interaction.reply({
+        content: `Pair ${pair.index}: unknown language code "${pair.language}". Pick one from the autocomplete list.`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    resolved.push({ ...pair, language });
+  }
+
+  upsertChannels(
+    guild.id,
+    resolved.map((pair) => ({
+      channelId: pair.channel.id,
+      groupId: group.id,
+      lang: pair.language,
+    })),
+  );
+
+  await interaction.reply({
+    content: bulkBindSummary(group.name, resolved, provider.languages),
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
 async function handleUnbind(interaction: ChatInputCommandInteraction<'cached'>): Promise<void> {
   const guild = interaction.guild;
   if (guild === null) return;
@@ -427,6 +603,9 @@ export async function handleInteraction(
         break;
       case 'bind':
         await handleBind(interaction, provider);
+        break;
+      case 'bind-bulk':
+        await handleBindBulk(interaction, provider);
         break;
       case 'rename':
         await handleRename(interaction);

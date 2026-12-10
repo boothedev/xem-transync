@@ -243,6 +243,33 @@ export function upsertChannel(
   return upsertChannelStmt.get(guildId, channelId, groupId, lang) as Channel;
 }
 
+/** One channel binding for `upsertChannels`. */
+export interface ChannelBinding {
+  channelId: string;
+  groupId: number;
+  lang: string;
+}
+
+const upsertChannelsTxn = db.transaction(
+  (guildId: string, bindings: readonly ChannelBinding[]): number => {
+    for (const binding of bindings) {
+      upsertChannelStmt.get(guildId, binding.channelId, binding.groupId, binding.lang);
+    }
+    return bindings.length;
+  },
+);
+
+/**
+ * Binds several channels with the same upsert semantics as `upsertChannel`,
+ * in one transaction. Returns the number of bindings written.
+ */
+export function upsertChannels(
+  guildId: string,
+  bindings: readonly ChannelBinding[],
+): number {
+  return upsertChannelsTxn(guildId, bindings);
+}
+
 /** Returns the binding for a channel, or undefined. */
 export function getChannel(channelId: string): Channel | undefined {
   return getChannelStmt.get(channelId);

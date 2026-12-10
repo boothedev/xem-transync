@@ -52,6 +52,7 @@ interface InteractionOptions {
   subcommand?: string;
   strings?: Record<string, string>;
   channel?: FakeChannel;
+  channels?: Record<string, FakeChannel>;
   focused?: { name: string; value: string };
   autocomplete?: boolean;
   cached?: boolean;
@@ -79,7 +80,7 @@ function interaction(options: InteractionOptions): {
     options: {
       getSubcommand: () => options.subcommand,
       getString: (name: string) => options.strings?.[name] ?? null,
-      getChannel: () => options.channel ?? null,
+      getChannel: (name: string) => options.channels?.[name] ?? options.channel ?? null,
       getFocused: () => options.focused ?? { name: '', value: '' },
     },
     reply,
@@ -162,6 +163,176 @@ describe('/sync bind', () => {
       content: 'Bound #general to group "second" (French/fr).',
       flags: MessageFlags.Ephemeral,
     });
+  });
+});
+
+describe('/sync bind-bulk', () => {
+  const general = { id: 'chan-1', name: 'general' };
+  const news = { id: 'chan-2', name: 'news' };
+
+  it('binds several pairs, moving an existing binding', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const other = insertGroup('guild-1', 'other');
+    upsertChannel('guild-1', news.id, other.id, 'en');
+
+    const bulk = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general, 'channel-2': news },
+      strings: { group: 'team', 'language-1': 'en', 'language-2': 'FR' },
+    });
+    await handleInteraction(bulk.value, provider);
+
+    expect(getChannel(general.id)).toMatchObject({ group_id: group.id, lang: 'en' });
+    expect(getChannel(news.id)).toMatchObject({ group_id: group.id, lang: 'fr' });
+    expect(bulk.reply).toHaveBeenCalledWith({
+      content: 'Bound 2 channels to group "team".\n#general — English/en\n#news — French/fr',
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('binds a single pair', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const bulk = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general },
+      strings: { group: 'team', 'language-1': 'en' },
+    });
+    await handleInteraction(bulk.value, provider);
+
+    expect(getChannel(general.id)).toMatchObject({ group_id: group.id, lang: 'en' });
+    expect(bulk.reply).toHaveBeenCalledWith({
+      content: 'Bound 1 channel to group "team".\n#general — English/en',
+      flags: MessageFlags.Ephemeral,
+    });
+  });
+
+  it('rejects incomplete pairs without writing any binding', async () => {
+    insertGroup('guild-1', 'team');
+
+    const missingLanguage = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general, 'channel-2': news },
+      strings: { group: 'team', 'language-1': 'en' },
+    });
+    await handleInteraction(missingLanguage.value, provider);
+
+    expect(missingLanguage.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Pair 2 is incomplete: choose a language for #news.'),
+      }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+    expect(getChannel(news.id)).toBeUndefined();
+
+    const missingChannel = interaction({
+      subcommand: 'bind-bulk',
+      strings: { group: 'team', 'language-2': 'fr' },
+    });
+    await handleInteraction(missingChannel.value, provider);
+
+    expect(missingChannel.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Pair 2 is incomplete: choose a channel for language "fr".'),
+      }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+  });
+
+  it('rejects a request with no complete pair', async () => {
+    insertGroup('guild-1', 'team');
+    const none = interaction({
+      subcommand: 'bind-bulk',
+      strings: { group: 'team' },
+    });
+    await handleInteraction(none.value, provider);
+
+    expect(none.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('at least one channel/language pair'),
+      }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+  });
+
+  it('rejects an invalid language without writing any binding', async () => {
+    insertGroup('guild-1', 'team');
+    const bulk = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general, 'channel-2': news },
+      strings: { group: 'team', 'language-1': 'en', 'language-2': 'xx' },
+    });
+    await handleInteraction(bulk.value, provider);
+
+    expect(bulk.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Pair 2: unknown language code "xx".'),
+      }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+    expect(getChannel(news.id)).toBeUndefined();
+  });
+
+  it('rejects the same channel in two pairs', async () => {
+    insertGroup('guild-1', 'team');
+    const bulk = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general, 'channel-2': general },
+      strings: { group: 'team', 'language-1': 'en', 'language-2': 'fr' },
+    });
+    await handleInteraction(bulk.value, provider);
+
+    expect(bulk.reply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('#general appears in more than one pair.'),
+      }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+  });
+
+  it('rejects an unknown or blank group', async () => {
+    const unknown = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general },
+      strings: { group: 'missing', 'language-1': 'en' },
+    });
+    await handleInteraction(unknown.value, provider);
+    expect(unknown.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining('No group named "missing"') }),
+    );
+
+    const blank = interaction({
+      subcommand: 'bind-bulk',
+      channels: { 'channel-1': general },
+      strings: { group: '   ', 'language-1': 'en' },
+    });
+    await handleInteraction(blank.value, provider);
+    expect(blank.reply).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Group name cannot be empty.' }),
+    );
+    expect(getChannel(general.id)).toBeUndefined();
+  });
+
+  it('keeps a large summary under the 2000-character limit', async () => {
+    const group = insertGroup('guild-1', 'team');
+    const channels: Record<string, FakeChannel> = {};
+    const strings: Record<string, string> = { group: 'team' };
+
+    for (let index = 1; index <= 12; index += 1) {
+      const channel = { id: `chan-${index}`, name: `${'n'.repeat(280)}-${index}` };
+      channels[`channel-${index}`] = channel;
+      strings[`language-${index}`] = index % 2 === 0 ? 'fr' : 'en';
+    }
+
+    const bulk = interaction({ subcommand: 'bind-bulk', channels, strings });
+    await handleInteraction(bulk.value, provider);
+
+    const content = bulk.reply.mock.calls[0]![0].content as string;
+    expect(content.length).toBeLessThanOrEqual(2_000);
+    expect(content).toContain('…and');
+    expect(content).toContain('more channels.');
+    for (let index = 1; index <= 12; index += 1) {
+      expect(getChannel(`chan-${index}`)).toMatchObject({ group_id: group.id });
+    }
   });
 });
 
@@ -271,6 +442,13 @@ describe('autocomplete and guild checks', () => {
     });
     await handleInteraction(language.value, provider);
     expect(language.respond).toHaveBeenCalledWith([{ name: 'French/fr', value: 'fr' }]);
+
+    const numberedLanguage = interaction({
+      autocomplete: true,
+      focused: { name: 'language-3', value: 'fr' },
+    });
+    await handleInteraction(numberedLanguage.value, provider);
+    expect(numberedLanguage.respond).toHaveBeenCalledWith([{ name: 'French/fr', value: 'fr' }]);
 
     const group = interaction({
       autocomplete: true,

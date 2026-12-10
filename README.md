@@ -108,6 +108,7 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 | `/sync rename <group> <new-name>` | Rename an existing group (autocompleted). |
 | `/sync delete <group>` | Delete a group, its channel bindings, webhooks, and copies (autocompleted). |
 | `/sync bind <channel> <group> <language>` | Bind a channel to an existing group with its language (autocompleted). Unknown group names are rejected; rebinding a bound channel moves it. |
+| `/sync bind-bulk <group> <channel-1> <language-1> ... <channel-12> <language-12>` | Bind up to 12 channels to one existing group in a single invocation, each with its own language (autocompleted). Invalid group or language, or a duplicate channel, rejects the whole command. |
 | `/sync unbind <channel>` | Remove a channel's binding, its webhook, and copies involving it. |
 | `/sync list` | Show groups with their channels and languages (truncated to Discord embed limits). |
 
@@ -117,8 +118,11 @@ All `/sync` subcommands require the **Manage Server** permission and reply ephem
 /sync create team
 /sync bind #english team en
 /sync bind #french team fr
+/sync bind-bulk team #english en #french fr
 /sync rename team international
 ```
+
+`bind-bulk` accepts up to 12 channel/language pairs per invocation (Discord's 25-option limit); run it again to bind more channels. Every pair must be complete — a channel without its language rejects the whole command.
 
 ## How syncing works
 
