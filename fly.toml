@@ -1,0 +1,26 @@
+# Deployment config for https://fly.io. See README.md#deployment.
+# Replace `app` with your own globally unique app name (`fly apps create <name>`).
+app = "xem-transync"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  # Must stay on the mounted volume so bindings survive deploys.
+  DB_PATH = "/app/data/xem.sqlite"
+
+[[mounts]]
+  source = "xem_data"
+  destination = "/app/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+# The bot is a worker (no inbound HTTP), so there are no [http_service] or
+# [[services]] blocks and no port-based health checks. Keep exactly one Machine:
+# DB_PATH is SQLite and a second gateway session would duplicate replies.
+[deploy]
+  strategy = "immediate"

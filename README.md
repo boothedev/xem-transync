@@ -42,6 +42,49 @@ npm run typecheck            # tsc --noEmit
 
 The SQLite database and its parent directory are created automatically on first start.
 
+## Deployment
+
+### Docker
+
+```bash
+docker build -t xem-transync .
+docker run --rm --env-file .env -v xem-data:/app/data xem-transync
+```
+
+The image runs as the unprivileged `node` user. Its entrypoint fixes ownership of
+`/app/data` (Fly mounts volumes root-owned) and then drops privileges. The image
+contains no credentials or `.env`; pass them at runtime.
+
+### Fly.io
+
+`fly.toml` and `.github/workflows/ci.yml` are included: CI typechecks, tests,
+builds the image, and deploys `main` to Fly.
+
+1. Install [flyctl](https://fly.io/docs/flyctl/install/) and `fly auth login`.
+2. Create the app, then set its name in `fly.toml`; create the volume in
+   `primary_region`:
+   ```bash
+   fly apps create <your-app-name>
+   fly volumes create xem_data --size 1 --region sjc
+   ```
+3. Set the bot secrets (never commit them):
+   ```bash
+   fly secrets set DISCORD_TOKEN=... AZURE_TRANSLATOR_KEY=... AZURE_TRANSLATOR_REGION=...
+   ```
+4. Deploy with `fly deploy`, or push to `main` after adding a deploy token as the
+   `FLY_API_TOKEN` repository secret:
+   ```bash
+   fly tokens create deploy -x 999999h
+   ```
+5. Keep exactly one Machine running (`fly scale count 1`, and the workflow deploys
+   with `--ha=false`). SQLite has a single writer and a second gateway session
+   would duplicate replies.
+
+The bot is a worker with no inbound HTTP service, so `fly.toml` declares no
+`services` and no HTTP health checks; Fly restarts the Machine if the process
+exits. The database lives on the `xem_data` volume at `/app/data/xem.sqlite`
+(`DB_PATH`); losing that volume loses all group/channel bindings and webhooks.
+
 ## Inviting the bot
 
 Replace `YOUR_CLIENT_ID` with your application's client ID:
