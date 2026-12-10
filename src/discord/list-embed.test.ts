@@ -4,7 +4,7 @@ import {
   MAX_EMBED_FIELDS,
   MAX_EMBED_TOTAL_CHARS,
   MAX_FIELD_VALUE,
-} from './list-embed.js';
+} from '@/discord/list-embed.js';
 
 describe('buildSyncListEmbed', () => {
   it('leaves a small list unchanged', () => {

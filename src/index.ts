@@ -1,8 +1,8 @@
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
-import { COMMANDS, handleInteraction } from './discord/commands.js';
-import { config } from './config.js';
-import { registerEventHandlers } from './discord/events.js';
-import { createTranslationProvider } from './translate/index.js';
+import { COMMANDS, handleInteraction } from '@/discord/commands.js';
+import { config } from '@/config.js';
+import { registerEventHandlers } from '@/discord/events.js';
+import { createTranslationProvider } from '@/translate/index.js';
 
 const translationProvider = createTranslationProvider(config);
 

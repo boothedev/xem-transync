@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planChunkChanges } from './chunk-plan.js';
+import { planChunkChanges } from '@/discord/chunk-plan.js';
 
 const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
 

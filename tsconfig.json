@@ -5,6 +5,9 @@
     "target": "es2022",
     "lib": ["es2022"],
     "strict": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    },
     "outDir": "dist",
     "rootDir": "src",
     "esModuleInterop": true,

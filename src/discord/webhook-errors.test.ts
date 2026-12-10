@@ -5,7 +5,7 @@ import {
   isUnknownChannelError,
   isUnknownMessageError,
   isUnknownWebhookError,
-} from './webhook-errors.js';
+} from '@/discord/webhook-errors.js';
 
 describe('webhook error predicates', () => {
   it('classifies unknown webhook separately from unknown message and channel', () => {

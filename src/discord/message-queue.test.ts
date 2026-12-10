@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKeyedQueue } from './message-queue.js';
+import { createKeyedQueue } from '@/discord/message-queue.js';
 
 /** ES2022's lib does not expose Promise.withResolvers. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {

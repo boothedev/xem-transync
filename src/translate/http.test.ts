@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchWithRetry } from './http.js';
+import { fetchWithRetry } from '@/translate/http.js';
 
 const fetchMock = vi.fn<typeof fetch>();
 const init: RequestInit = { method: 'POST', body: 'payload' };

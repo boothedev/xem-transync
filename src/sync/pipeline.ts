@@ -1,6 +1,6 @@
-import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from './render.js';
-import type { TranslationProvider } from '../translate/provider.js';
-import { extractTokens, fillTokens, hasTranslatableText } from './tokenize.js';
+import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from '@/sync/render.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { extractTokens, fillTokens, hasTranslatableText } from '@/sync/tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
 

@@ -1,7 +1,7 @@
-import { GOOGLE_API_CODES, GOOGLE_LANGUAGE_CODES, languagesFor } from '../languages.js';
-import { fetchWithRetry } from './http.js';
-import type { TranslationProvider } from './provider.js';
-import { parseTranslations } from './response.js';
+import { GOOGLE_API_CODES, GOOGLE_LANGUAGE_CODES, languagesFor } from '@/languages.js';
+import { fetchWithRetry } from '@/translate/http.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { parseTranslations } from '@/translate/response.js';
 
 const TRANSLATE_URL = 'https://translation.googleapis.com/language/translate/v2';
 const PROVIDER_LABEL = 'Google Translate';

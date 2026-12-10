@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDeepLTranslationProvider } from './deepl.js';
-import type { TranslationProvider } from './provider.js';
+import { createDeepLTranslationProvider } from '@/translate/deepl.js';
+import type { TranslationProvider } from '@/translate/provider.js';
 
 const fetchMock = vi.fn<typeof fetch>();
 let provider: TranslationProvider;

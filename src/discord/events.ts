@@ -21,26 +21,26 @@ import {
   insertCopy,
   type Channel,
   type Copy,
-} from '../db/index.js';
-import { buildSyncedParts, type SyncedPartsInput } from '../sync/pipeline.js';
-import type { TranslationProvider } from '../translate/provider.js';
-import { planChunkChanges } from './chunk-plan.js';
-import { hasSyncedChanges, isIgnored } from './filters.js';
-import { createKeyedQueue } from './message-queue.js';
+} from '@/db/index.js';
+import { buildSyncedParts, type SyncedPartsInput } from '@/sync/pipeline.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { planChunkChanges } from '@/discord/chunk-plan.js';
+import { hasSyncedChanges, isIgnored } from '@/discord/filters.js';
+import { createKeyedQueue } from '@/discord/message-queue.js';
 import {
   rememberCopy,
   replyLinkFor,
   resolveReply,
   type ResolvedReply,
-} from './replies.js';
-import { isGoneError, isUnknownMessageError } from './webhook-errors.js';
+} from '@/discord/replies.js';
+import { isGoneError, isUnknownMessageError } from '@/discord/webhook-errors.js';
 import {
   deleteChannelWebhook,
   deleteCopy as deleteWebhookCopy,
   editCopy,
   ensureWebhook,
   send,
-} from './webhooks.js';
+} from '@/discord/webhooks.js';
 
 function syncedInput(
   message: Message,

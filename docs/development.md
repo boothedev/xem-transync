@@ -20,7 +20,7 @@ Database tests use better-sqlite3 directly. Pipeline, render, and tokenize tests
 
 ## Conventions
 
-- TypeScript is strict and ESM (`module`/`moduleResolution`: `nodenext`), so relative imports use `.js` specifiers even in `.ts` files.
+- TypeScript is strict and ESM (`module`/`moduleResolution`: `nodenext`). Source imports use the `@/` alias mapped to `src/`, with explicit `.js` specifiers even in `.ts` files. Vitest maps the alias via `resolve.alias`; `npm run build` rewrites it in `dist/` with `tsc-alias`.
 - All SQL and prepared statements live in `src/db/index.ts`; other modules use the exported query helpers.
 - Translation backends implement `TranslationProvider` and are selected only in `createTranslationProvider`. Sync code receives the provider as an argument rather than importing a concrete backend.
 - Message rendering and tokenization in `src/sync/` are pure and provider-agnostic; Discord API calls live in `src/discord/`.

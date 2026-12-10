@@ -4,8 +4,8 @@ import {
   groupChoices,
   languageChoices,
   resolveLanguageCode,
-} from './commands.js';
-import type { Group } from '../db/index.js';
+} from '@/discord/commands.js';
+import type { Group } from '@/db/index.js';
 
 interface CommandOption {
   name: string;

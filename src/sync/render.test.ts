@@ -6,7 +6,7 @@ import {
   resolveSnippet,
   stickerLinks,
   type SnippetLookups,
-} from './render.js';
+} from '@/sync/render.js';
 
 /** Discord StickerType / StickerFormatType values, kept numeric for pure tests. */
 const STANDARD_STICKER = 1;

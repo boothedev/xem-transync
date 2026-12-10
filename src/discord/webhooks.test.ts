@@ -29,7 +29,7 @@ vi.mock('discord.js', async (importOriginal) => {
   return { ...actual, WebhookClient: mock.FakeWebhookClient };
 });
 
-import { db, getWebhook, upsertWebhook } from '../db/index.js';
+import { db, getWebhook, upsertWebhook } from '@/db/index.js';
 import {
   clearWebhookCache,
   deleteChannelWebhook,
@@ -41,7 +41,7 @@ import {
   sanitizeUsername,
   send,
   WEBHOOK_NAME,
-} from './webhooks.js';
+} from '@/discord/webhooks.js';
 
 /** ES2022's lib does not expose Promise.withResolvers. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {

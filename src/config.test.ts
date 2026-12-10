@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseConfig } from './config.js';
+import { parseConfig } from '@/config.js';
 
 function azureEnv(): NodeJS.ProcessEnv {
   return {

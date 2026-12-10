@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { TranslationProvider } from '../translate/provider.js';
+import type { TranslationProvider } from '@/translate/provider.js';
 import {
   buildReplyPrefix,
   buildSyncedParts,
   type SyncedPartsInput,
-} from './pipeline.js';
+} from '@/sync/pipeline.js';
 
 const ATTACHMENT = 'https://cdn.discordapp.com/attachments/1/2/image.png';
 const STICKER = 'https://cdn.discordapp.com/stickers/55.png';

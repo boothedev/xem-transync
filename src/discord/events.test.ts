@@ -40,7 +40,7 @@ const wh = vi.hoisted(() => {
   };
 });
 
-vi.mock('./webhooks.js', () => wh);
+vi.mock('@/discord/webhooks.js', () => wh);
 
 import {
   db,
@@ -50,16 +50,16 @@ import {
   insertCopy,
   insertGroup,
   upsertChannel,
-} from '../db/index.js';
-import type { TranslationProvider } from '../translate/provider.js';
+} from '@/db/index.js';
+import type { TranslationProvider } from '@/translate/provider.js';
 import {
   handleChannelDelete,
   handleMessageCreate,
   handleMessageDelete,
   handleMessageUpdate,
   registerEventHandlers,
-} from './events.js';
-import { clearReplyCache } from './replies.js';
+} from '@/discord/events.js';
+import { clearReplyCache } from '@/discord/replies.js';
 
 const SOURCE = 'chan-en';
 const TARGET = 'chan-fr';

@@ -3,7 +3,7 @@ import {
   SUPPORTED_TRANSLATOR_PROVIDERS,
   isSupportedTranslatorProvider,
   type TranslatorProviderName,
-} from './translator-providers.js';
+} from '@/translator-providers.js';
 
 export interface Config {
   readonly discordToken: string;

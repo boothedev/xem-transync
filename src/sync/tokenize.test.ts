@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { customEmojiLink } from './render.js';
-import { extractTokens, fillTokens } from './tokenize.js';
+import { customEmojiLink } from '@/sync/render.js';
+import { extractTokens, fillTokens } from '@/sync/tokenize.js';
 
 const identity = (token: string): string => token;
 

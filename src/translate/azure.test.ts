@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAzureTranslationProvider } from './azure.js';
-import type { TranslationProvider } from './provider.js';
+import { createAzureTranslationProvider } from '@/translate/azure.js';
+import type { TranslationProvider } from '@/translate/provider.js';
 
 const fetchMock = vi.fn<typeof fetch>();
 let provider: TranslationProvider;

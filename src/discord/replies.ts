@@ -3,9 +3,9 @@ import {
   getCopyBySourceAndTarget,
   getCopyByTargetMessage,
   type Copy,
-} from '../db/index.js';
-import { resolveSnippet, type SnippetLookups } from '../sync/render.js';
-import { resolveGuildChannel } from './channels.js';
+} from '@/db/index.js';
+import { resolveSnippet, type SnippetLookups } from '@/sync/render.js';
+import { resolveGuildChannel } from '@/discord/channels.js';
 
 export interface ResolvedReply {
   authorId: string;

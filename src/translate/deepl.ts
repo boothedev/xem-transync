@@ -1,7 +1,7 @@
-import { DEEPL_API_CODES, DEEPL_LANGUAGE_CODES, languagesFor } from '../languages.js';
-import { fetchWithRetry } from './http.js';
-import type { TranslationProvider } from './provider.js';
-import { parseTranslations } from './response.js';
+import { DEEPL_API_CODES, DEEPL_LANGUAGE_CODES, languagesFor } from '@/languages.js';
+import { fetchWithRetry } from '@/translate/http.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { parseTranslations } from '@/translate/response.js';
 
 const FREE_TRANSLATE_URL = 'https://api-free.deepl.com/v2/translate';
 const PRO_TRANSLATE_URL = 'https://api.deepl.com/v2/translate';

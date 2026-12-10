@@ -1,7 +1,7 @@
-import { AZURE_API_CODES, AZURE_LANGUAGE_CODES, languagesFor } from '../languages.js';
-import { fetchWithRetry } from './http.js';
-import type { TranslationProvider } from './provider.js';
-import { parseTranslations } from './response.js';
+import { AZURE_API_CODES, AZURE_LANGUAGE_CODES, languagesFor } from '@/languages.js';
+import { fetchWithRetry } from '@/translate/http.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { parseTranslations } from '@/translate/response.js';
 
 const TRANSLATE_URL = 'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0';
 const PROVIDER_LABEL = 'Azure Translator';

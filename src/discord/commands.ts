@@ -22,11 +22,11 @@ import {
   upsertChannel,
   upsertChannels,
   type Group,
-} from '../db/index.js';
-import type { TranslationProvider } from '../translate/provider.js';
-import { resolveGuildChannel } from './channels.js';
-import { buildSyncListEmbed, MAX_EMBED_FIELDS, type SyncListEntry } from './list-embed.js';
-import { deleteChannelWebhook } from './webhooks.js';
+} from '@/db/index.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { resolveGuildChannel } from '@/discord/channels.js';
+import { buildSyncListEmbed, MAX_EMBED_FIELDS, type SyncListEntry } from '@/discord/list-embed.js';
+import { deleteChannelWebhook } from '@/discord/webhooks.js';
 
 const syncCommand = new SlashCommandBuilder()
   .setName('sync')

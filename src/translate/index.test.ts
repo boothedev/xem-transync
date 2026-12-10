@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Config } from '../config.js';
-import { createTranslationProvider, SUPPORTED_TRANSLATOR_PROVIDERS } from './index.js';
+import type { Config } from '@/config.js';
+import { createTranslationProvider, SUPPORTED_TRANSLATOR_PROVIDERS } from '@/translate/index.js';
 
 const baseConfig: Config = {
   discordToken: 'test-discord-token',

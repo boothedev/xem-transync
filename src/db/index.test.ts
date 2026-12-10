@@ -16,7 +16,7 @@ import {
   normalizeChannelLanguages,
   renameGroup,
   type NewCopy,
-} from './index.js';
+} from '@/db/index.js';
 
 beforeEach(() => {
   db.exec('DELETE FROM copies; DELETE FROM webhooks; DELETE FROM channels; DELETE FROM groups;');

@@ -5,11 +5,11 @@ import {
   type TextChannel,
   type Webhook,
 } from 'discord.js';
-import { deleteWebhook, getWebhook, upsertWebhook } from '../db/index.js';
+import { deleteWebhook, getWebhook, upsertWebhook } from '@/db/index.js';
 import {
   isBenignWebhookCleanupError,
   isUnknownWebhookError,
-} from './webhook-errors.js';
+} from '@/discord/webhook-errors.js';
 
 export {
   isBenignWebhookCleanupError,
@@ -17,7 +17,7 @@ export {
   isUnknownChannelError,
   isUnknownMessageError,
   isUnknownWebhookError,
-} from './webhook-errors.js';
+} from '@/discord/webhook-errors.js';
 
 export const WEBHOOK_NAME = 'Xem Translator';
 

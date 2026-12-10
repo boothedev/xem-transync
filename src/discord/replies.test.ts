@@ -1,7 +1,7 @@
 import type { Guild, Message } from 'discord.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { db, insertCopy } from '../db/index.js';
-import { buildReplyPrefix } from '../sync/pipeline.js';
+import { db, insertCopy } from '@/db/index.js';
+import { buildReplyPrefix } from '@/sync/pipeline.js';
 import {
   ATTACHMENT_QUOTE_LABEL,
   EMPTY_QUOTE_LABEL,
@@ -12,7 +12,7 @@ import {
   replyLinkFor,
   resolveReply,
   snippetForMessage,
-} from './replies.js';
+} from '@/discord/replies.js';
 
 interface FakeChannel {
   name: string;

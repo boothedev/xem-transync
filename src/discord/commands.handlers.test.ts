@@ -10,7 +10,7 @@ const wh = vi.hoisted(() => ({
   deleteChannelWebhook: vi.fn(async () => undefined),
 }));
 
-vi.mock('./webhooks.js', () => wh);
+vi.mock('@/discord/webhooks.js', () => wh);
 
 import {
   db,
@@ -21,9 +21,9 @@ import {
   insertCopy,
   insertGroup,
   upsertChannel,
-} from '../db/index.js';
-import type { TranslationProvider } from '../translate/provider.js';
-import { handleInteraction } from './commands.js';
+} from '@/db/index.js';
+import type { TranslationProvider } from '@/translate/provider.js';
+import { handleInteraction } from '@/discord/commands.js';
 
 const LANGUAGES = new Map([
   ['en', 'English'],

@@ -1,9 +1,9 @@
-import type { Config } from '../config.js';
-import { SUPPORTED_TRANSLATOR_PROVIDERS } from '../translator-providers.js';
-import { createAzureTranslationProvider } from './azure.js';
-import { createDeepLTranslationProvider } from './deepl.js';
-import { createGoogleTranslationProvider } from './google.js';
-import type { TranslationProvider } from './provider.js';
+import type { Config } from '@/config.js';
+import { SUPPORTED_TRANSLATOR_PROVIDERS } from '@/translator-providers.js';
+import { createAzureTranslationProvider } from '@/translate/azure.js';
+import { createDeepLTranslationProvider } from '@/translate/deepl.js';
+import { createGoogleTranslationProvider } from '@/translate/google.js';
+import type { TranslationProvider } from '@/translate/provider.js';
 
 export { SUPPORTED_TRANSLATOR_PROVIDERS };
 

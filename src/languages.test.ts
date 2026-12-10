@@ -8,10 +8,10 @@ import {
   GOOGLE_LANGUAGE_CODES,
   LANGUAGES,
   normalizeLanguageCode,
-} from './languages.js';
-import { createAzureTranslationProvider } from './translate/azure.js';
-import { createDeepLTranslationProvider } from './translate/deepl.js';
-import { createGoogleTranslationProvider } from './translate/google.js';
+} from '@/languages.js';
+import { createAzureTranslationProvider } from '@/translate/azure.js';
+import { createDeepLTranslationProvider } from '@/translate/deepl.js';
+import { createGoogleTranslationProvider } from '@/translate/google.js';
 
 const providers = [
   {

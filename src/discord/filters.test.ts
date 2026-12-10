@@ -1,6 +1,6 @@
 import { MessageType, type Message } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { hasSyncedChanges, isIgnored } from './filters.js';
+import { hasSyncedChanges, isIgnored } from '@/discord/filters.js';
 
 interface Attachment {
   id: string;
