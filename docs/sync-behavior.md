@@ -8,8 +8,8 @@ Every eligible message posted in a bound channel is sent to each *other* channel
 
 1. The message body is converted into a single template. Protected spans — fenced code (backtick or tilde), inline code (one or more backticks), custom emoji, user/role/channel mentions, timestamps, and URLs — become `{token:N}` placeholders. For example, `hey <@12321321>, how are you doing <:pikahi:12312343>?` becomes `hey {token:0}, how are you doing {token:1}?`.
 2. If the message is a reply, its quoted snippet is added to the same request, snippet first.
-3. The template and snippet are translated together, then the placeholders are restored: custom emoji become image links, while code, mentions, timestamps, and URLs are inserted verbatim.
-4. Attachment URLs and sticker links are appended, and the result is split into chunks that fit Discord's 2,000-character limit.
+3. The template and snippet are translated together, then the placeholders are restored: custom emoji become inline image hyperlinks, while code, mentions, timestamps, and URLs are inserted verbatim.
+4. Text is split into chunks that fit Discord's 2,000-character limit. A message with only text (including emoji) is sent as ordinary message content; messages with stickers or attachments are sent as Components V2 messages.
 
 A body made only of protected placeholders — mentions, emoji, code, URLs, and similar with no prose outside them — is **not sent to the provider**; the tokens still render. If such a message is also a reply, only the reply snippet is translated.
 
@@ -20,7 +20,7 @@ The original text is never posted, and posts are not re-uploaded; translations a
 - Only normal user messages are translated. Bots, webhooks, system messages, thread messages, and message types other than **Default** and **Reply** are skipped, as are messages with no content, attachments, or stickers.
 - Whitespace at the edges of the body and reply snippet is preserved, so translated links and emoji do not collide with neighboring words.
 - **Spoilers are flattened:** the `||...||` markers are dropped and the inner text is translated inline as ordinary text (`I love you||r sister|| so much` → `I love your sister so much`).
-- Empty translations are never sent; if the body is empty but attachments or stickers exist, only their links are posted.
+- Empty translations are never sent; if the body is empty but attachments or stickers exist, only their media galleries or non-media attachment URLs are posted.
 
 ## Replies
 
@@ -39,9 +39,17 @@ A reply copy starts with a blockquote pointing at the referenced message in the 
 
 ## Emoji, stickers, attachments, and voice
 
+Messages containing only text and custom emoji are sent as normal content. As soon as the message has a sticker or attachment, the copy is a Components V2 message with components in this order:
+
+1. **Text Display** — the translated text (including a reply blockquote and inline emoji hyperlinks) and bare URLs for non-media attachments, if any.
+2. **Media Gallery** — CDN URLs for all stickers, if any.
+3. **Media Gallery** — CDN URLs for all image and video attachments, if any.
+
+Empty categories are omitted. Galleries hold at most ten items each, so a category with more than ten URLs uses multiple consecutive galleries.
+
 ### Custom emoji
 
-Custom emoji become clickable images:
+Custom emoji stay in the message text as clickable image hyperlinks:
 
 ```md
 [[emoji:<name>]](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)
@@ -51,25 +59,25 @@ Animated emoji use `.gif` so animation is preserved; static emoji use `.webp`. E
 
 ### Stickers
 
-Stickers become named links:
+Stickers use their CDN image URL:
 
-```md
-[[sticker:<name>]](https://cdn.discordapp.com/stickers/<id>.<png|gif>)
+```text
+https://cdn.discordapp.com/stickers/<id>.<png|gif>
 ```
 
 Discord's default (standard) stickers are ignored. Animated GIF stickers use `.gif`; other formats use `.png`.
 
 ### Attachments
 
-Each attachment becomes a bare URL on its own line, for example `https://cdn.discordapp.com/attachments/...`. Discord renders it as a link. Discord's expiring signature query parameters are removed, while scheme, host, and path are kept. Nothing is re-uploaded.
+Image and video attachments (`image/*` and `video/*`, or image/video extensions when Discord omits the content type) go to the media gallery. Other attachments become bare URLs on their own line in the Text Display, for example `https://cdn.discordapp.com/attachments/...`. Discord's expiring signature query parameters are removed, while scheme, host, and path are kept. Nothing is re-uploaded.
 
 ### Voice messages
 
-Voice messages are attachments, so they become bare URLs like any other attachment. They are **not** transcribed.
+Voice messages are non-media attachments, so their URLs appear in the Text Display like other files. They are **not** transcribed.
 
 ## Chunking
 
-Webhook messages are limited to 2,000 characters. Long output is split at paragraph breaks first, then line breaks, and only hard-cut when a single line has no break inside the limit. The reply blockquote stays at the start of the first chunk. Whitespace-only chunks are never sent.
+Text chunks are limited to 2,000 characters. Long output is split at paragraph breaks first, then line breaks, and only hard-cut when a single line has no break inside the limit. The reply blockquote stays at the start of the first chunk, and galleries are attached to the first chunk. Whitespace-only chunks are never sent.
 
 ## Edits, deletes, and channel removal
 
@@ -112,7 +120,7 @@ Each target is synced independently. If one target fails, the error is logged an
 - No backfill: messages sent while the bot was offline are not synced.
 - Synced channels are visible to all members; there is no per-language channel hiding.
 - Spoiler tags are lost on linked attachments.
-- Lottie stickers may not render as images (the link is still clickable).
+- Lottie stickers may not render as images in media galleries.
 - Voice messages are linked, not transcribed.
 - Reactions are not synced.
 - Unbinding a channel or deleting a group/channel does not remove already-delivered messages from history; they stop receiving future edits and deletes.

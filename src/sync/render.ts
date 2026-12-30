@@ -28,6 +28,7 @@ export function customEmojiLink(token: string): string {
 
 export interface AttachmentUrlInput {
   url: string;
+  contentType?: string | null;
 }
 
 /**
@@ -45,6 +46,21 @@ function withoutQuery(url: string): string {
   return queryStart === -1 ? url : url.slice(0, queryStart);
 }
 
+const MEDIA_EXTENSION = /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp|avi|flv|m4v|mkv|mov|mp4|mpe?g|ogv|webm|wmv)$/i;
+
+/**
+ * True for image and video attachments; everything else (documents, audio,
+ * voice messages, archives) is a non-media attachment. Uses the MIME type when
+ * Discord supplies one and falls back to the URL extension otherwise.
+ */
+export function isMediaAttachment(attachment: AttachmentUrlInput): boolean {
+  const contentType = attachment.contentType?.split(';')[0]?.trim().toLowerCase();
+  if (contentType) {
+    return contentType.startsWith('image/') || contentType.startsWith('video/');
+  }
+  return MEDIA_EXTENSION.test(withoutQuery(attachment.url));
+}
+
 export interface StickerLinkInput {
   id: string;
   name: string;
@@ -58,6 +74,17 @@ export function stickerExtension(format: number): string {
   return format === StickerFormatType.GIF ? 'gif' : 'png';
 }
 
+function stickerUrl(sticker: StickerLinkInput): string {
+  return `${STICKER_CDN}/${sticker.id}.${stickerExtension(sticker.format)}`;
+}
+
+/** One CDN image URL per linkable sticker, in input order. */
+export function stickerUrls(stickers: readonly StickerLinkInput[]): string[] {
+  return stickers
+    .filter((sticker) => sticker.type !== StickerType.Standard)
+    .map(stickerUrl);
+}
+
 /**
  * One masked link per linkable sticker, in input order. Discord's default
  * (Standard) stickers are dropped because their CDN URL is not public content.
@@ -67,7 +94,7 @@ export function stickerLinks(stickers: readonly StickerLinkInput[]): string[] {
     .filter((sticker) => sticker.type !== StickerType.Standard)
     .map(
       (sticker) =>
-        `[[sticker:${escapeLinkLabel(sticker.name)}]](${STICKER_CDN}/${sticker.id}.${stickerExtension(sticker.format)})`,
+        `[[sticker:${escapeLinkLabel(sticker.name)}]](${stickerUrl(sticker)})`,
     );
 }
 

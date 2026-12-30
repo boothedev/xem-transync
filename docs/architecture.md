@@ -63,8 +63,8 @@ For each incoming message:
 1. `filters.ts` drops messages that are ignored (bots, webhooks, DMs, threads, system, unsupported types, or empty).
 2. The handler looks up the source channel's binding; unbound channels are skipped.
 3. It loads the other channels in the same group and resolves any reply reference through `replies.ts`.
-4. For each target, it builds one template for the body (plus the reply snippet when present), sends it to the provider in a single `translate` call, restores protected spans, and appends attachment/sticker links. A body made only of protected placeholders is not sent for translation; its tokens still render.
-5. The result is chunked to Discord's limit and posted sequentially through the target channel's webhook, impersonating the original author.
+4. For each target, it builds one template for the body (plus the reply snippet when present), sends it to the provider in a single `translate` call, restores protected spans (custom emoji become inline hyperlinks), and collects sticker and attachment media. A body made only of protected placeholders is not sent for translation; its tokens still render.
+5. The result is chunked to Discord's limit. Plain text (including emoji) is sent as normal content; messages with stickers or attachments become Components V2 messages with a text display followed by sticker and image/video media galleries, then posted sequentially through the target channel's webhook, impersonating the original author.
 6. Each delivered message id is recorded in `copies` immediately after that chunk is sent, so a later chunk failure cannot leave earlier deliveries untracked.
 
 Targets are processed concurrently; a failure in one target is reported in the source channel without stopping the others.
@@ -104,7 +104,7 @@ The `copies` table is what makes propagation possible:
 - Webhooks are created lazily the first time a channel needs one, then cached in memory and persisted in `webhooks`. Creation is single-flight per channel, so simultaneous first messages share one webhook and one stored token.
 - When no webhook is stored, the bot reuses an existing one only if it is owned by the bot's application, has the exact `WEBHOOK_NAME` (`Xem Translator`), and has a token; otherwise it creates one with that name.
 - Usernames containing `clyde` or `discord` are sanitized because Discord rejects them.
-- Only Discord error 10015 (Unknown Webhook) causes the stored webhook to be forgotten, refreshed, and the operation retried once. Error 10008 (Unknown Message) triggers chunk-region rebuilding on edits; 10003 (Unknown Channel) and bare 404s are treated as gone during cleanup/deletion. Error handling lives in `webhook-errors.ts`.
+- Plain text chunks are sent with ordinary `content`; component chunks are sent with `components` and the `MessageFlags.IsComponentsV2` flag on both create and edit. Only Discord error 10015 (Unknown Webhook) causes the stored webhook to be forgotten, refreshed, and the operation retried once. Error 10008 (Unknown Message) triggers chunk-region rebuilding on edits; 10003 (Unknown Channel) and bare 404s are treated as gone during cleanup/deletion. Error handling lives in `webhook-errors.ts`.
 - Unbind, group deletion, and channel deletion remove the bot's webhook and copy tracking on a best-effort basis; they do not delete messages already delivered to history.
 
 ## Build history

@@ -1,8 +1,16 @@
-import { attachmentUrls, customEmojiLink, escapeLinkLabel, stickerLinks } from '@/sync/render.js';
+import { ComponentType, type APIMediaGalleryComponent, type APIMessageTopLevelComponent, type APITextDisplayComponent } from 'discord.js';
+import {
+  attachmentUrls,
+  customEmojiLink,
+  escapeLinkLabel,
+  isMediaAttachment,
+  stickerUrls,
+} from '@/sync/render.js';
 import type { TranslationProvider } from '@/translate/provider.js';
 import { extractTokens, fillTokens, hasTranslatableText } from '@/sync/tokenize.js';
 
 const MAX_CHUNK_LENGTH = 2_000;
+const MAX_GALLERY_ITEMS = 10;
 
 export interface ReplyQuoteInput {
   guildId: string | number;
@@ -14,6 +22,7 @@ export interface ReplyQuoteInput {
 
 export interface SyncedAttachment {
   url: string;
+  contentType?: string | null;
 }
 
 export interface SyncedSticker {
@@ -35,8 +44,14 @@ export interface SyncedPartsInput {
   to: string;
 }
 
+export interface ComponentChunk {
+  components: APIMessageTopLevelComponent[];
+}
+
+export type SyncedChunk = string | ComponentChunk;
+
 export interface SyncedParts {
-  chunks: string[];
+  chunks: SyncedChunk[];
 }
 
 export interface ReplyPrefixInput {
@@ -169,6 +184,47 @@ function splitBoundaryWhitespace(value: string): BoundaryParts {
   };
 }
 
+function textDisplay(content: string): APITextDisplayComponent {
+  return { type: ComponentType.TextDisplay, content };
+}
+
+function mediaGalleries(urls: readonly string[]): APIMediaGalleryComponent[] {
+  const filtered = urls.filter((url) => url !== '');
+  const galleries: APIMediaGalleryComponent[] = [];
+  for (let index = 0; index < filtered.length; index += MAX_GALLERY_ITEMS) {
+    galleries.push({
+      type: ComponentType.MediaGallery,
+      items: filtered.slice(index, index + MAX_GALLERY_ITEMS).map((url) => ({
+        media: { url },
+      })),
+    });
+  }
+  return galleries;
+}
+
+function buildTextChunks(body: string, replyPrefix: string, linkList: string): string[] {
+  const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
+
+  if (replyPrefix.length + body.length + suffix.length <= MAX_CHUNK_LENGTH) {
+    return nonEmptyChunks([replyPrefix + body + suffix]);
+  }
+
+  // Pathological decorations cannot share a chunk with the body. Keep output
+  // order but fall back to simple hard cuts so every chunk still fits.
+  if (replyPrefix.length + suffix.length >= MAX_CHUNK_LENGTH) {
+    const chunks = [...hardSplit(replyPrefix, MAX_CHUNK_LENGTH)];
+    if (body !== '') chunks.push(...chunkBody(body, MAX_CHUNK_LENGTH, MAX_CHUNK_LENGTH));
+    if (suffix !== '') chunks.push(...hardSplit(suffix, MAX_CHUNK_LENGTH));
+    return nonEmptyChunks(chunks);
+  }
+
+  const firstLimit = MAX_CHUNK_LENGTH - replyPrefix.length - suffix.length;
+  const bodyChunks = chunkBody(body, firstLimit, MAX_CHUNK_LENGTH);
+  const firstBody = bodyChunks[0] ?? '';
+  const firstSuffix = linkList === '' ? '' : (firstBody === '' ? linkList : `\n${linkList}`);
+  return nonEmptyChunks([replyPrefix + firstBody + firstSuffix, ...bodyChunks.slice(1)]);
+}
+
 async function translateParts(
   input: SyncedPartsInput,
   provider: TranslationProvider,
@@ -221,8 +277,10 @@ async function translateParts(
 }
 
 /**
- * Builds the translated body plus attachment URLs and sticker links for one
- * target channel. Pure apart from the injected provider call.
+ * Builds the translated body and media for one target channel. Plain text
+ * (including inline custom emoji hyperlinks) with no attachments or stickers
+ * stays a normal content message; anything else becomes Components V2 text
+ * and media galleries. Pure apart from the injected provider call.
  */
 export async function buildSyncedParts(
   input: SyncedPartsInput,
@@ -230,32 +288,37 @@ export async function buildSyncedParts(
 ): Promise<SyncedParts> {
   const { body, replyPrefix } = await translateParts(input, provider);
 
-  const linkLines = [
-    ...attachmentUrls(input.attachments),
-    ...stickerLinks(input.stickers),
+  const mediaAttachments = input.attachments.filter(isMediaAttachment);
+  const nonMediaAttachments = input.attachments.filter(
+    (attachment) => !isMediaAttachment(attachment),
+  );
+  const nonMediaUrls = attachmentUrls(nonMediaAttachments).filter((url) => url !== '');
+  const mediaUrls = attachmentUrls(mediaAttachments).filter((url) => url !== '');
+  const stickerUrlList = stickerUrls(input.stickers);
+  const hasMediaContent =
+    nonMediaUrls.length > 0 || mediaUrls.length > 0 || stickerUrlList.length > 0;
+
+  if (!hasMediaContent) {
+    return { chunks: buildTextChunks(body, replyPrefix, '') };
+  }
+
+  const nonMediaLinkList = nonMediaUrls.join('\n');
+  const textChunks = buildTextChunks(body, replyPrefix, nonMediaLinkList);
+  const galleries = [
+    ...mediaGalleries(stickerUrlList),
+    ...mediaGalleries(mediaUrls),
   ];
-  const linkList = linkLines.join('\n');
-  const suffix = linkList === '' ? '' : (body === '' ? '' : '\n') + linkList;
 
-  if (replyPrefix.length + body.length + suffix.length <= MAX_CHUNK_LENGTH) {
-    return { chunks: nonEmptyChunks([replyPrefix + body + suffix]) };
+  if (textChunks.length === 0) {
+    return { chunks: galleries.length === 0 ? [] : [{ components: galleries }] };
   }
 
-  // Pathological decorations cannot share a chunk with the body. Keep output
-  // order but fall back to simple hard cuts so every chunk still fits.
-  if (replyPrefix.length + suffix.length >= MAX_CHUNK_LENGTH) {
-    const chunks = [...hardSplit(replyPrefix, MAX_CHUNK_LENGTH)];
-    if (body !== '') chunks.push(...chunkBody(body, MAX_CHUNK_LENGTH, MAX_CHUNK_LENGTH));
-    if (suffix !== '') chunks.push(...hardSplit(suffix, MAX_CHUNK_LENGTH));
-    return { chunks: nonEmptyChunks(chunks) };
-  }
-
-  const firstLimit = MAX_CHUNK_LENGTH - replyPrefix.length - suffix.length;
-  const bodyChunks = chunkBody(body, firstLimit, MAX_CHUNK_LENGTH);
-  const firstBody = bodyChunks[0] ?? '';
-  const firstSuffix = linkList === '' ? '' : (firstBody === '' ? linkList : `\n${linkList}`);
   return {
-    chunks: nonEmptyChunks([replyPrefix + firstBody + firstSuffix, ...bodyChunks.slice(1)]),
+    chunks: textChunks.map((chunk, index) =>
+      index === 0
+        ? { components: [textDisplay(chunk), ...galleries] }
+        : { components: [textDisplay(chunk)] },
+    ),
   };
 }
 

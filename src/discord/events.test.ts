@@ -116,7 +116,7 @@ function makeMessage(options: {
   guild: Guild;
   channel?: FakeChannel;
   authorId?: string;
-  attachments?: Array<{ id: string; url: string }>;
+  attachments?: Array<{ id: string; url: string; contentType?: string | null }>;
   stickers?: Array<{ id: string; name: string; format: number; type: number }>;
   referenceId?: string | null;
   old?: Message;
@@ -239,6 +239,53 @@ describe('handleMessageCreate', () => {
         target_message_id: 'sent-1',
       }),
     ]);
+  });
+
+  it('sends component chunks when a message has attachments, with content types preserved', async () => {
+    setupGroup([TARGET]);
+    const guild = makeGuild();
+    const { provider } = fakeProvider();
+    const message = makeMessage({
+      guild,
+      content: 'photo',
+      attachments: [
+        {
+          id: 'att-1',
+          url: 'https://cdn.discordapp.com/attachments/1/2/photo.png',
+          contentType: 'image/png',
+        },
+        {
+          id: 'att-2',
+          url: 'https://cdn.discordapp.com/attachments/1/2/readme.pdf',
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+
+    await handleMessageCreate(message, provider);
+
+    expect(wh.send).toHaveBeenCalledWith(
+      TARGET,
+      [
+        {
+          components: [
+            {
+              type: 10,
+              content: 'photo\nhttps://cdn.discordapp.com/attachments/1/2/readme.pdf',
+            },
+            {
+              type: 12,
+              items: [
+                { media: { url: 'https://cdn.discordapp.com/attachments/1/2/photo.png' } },
+              ],
+            },
+          ],
+        },
+      ],
+      'Author',
+      'https://cdn/avatar.png',
+      expect.any(Function),
+    );
   });
 
   it('keeps other targets and reports one source-channel warning when a target fails', async () => {

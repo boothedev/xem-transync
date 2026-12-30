@@ -54,6 +54,7 @@ function syncedInput(
     content: message.content,
     attachments: [...message.attachments.values()].map((attachment) => ({
       url: attachment.url,
+      contentType: attachment.contentType,
     })),
     stickers: [...message.stickers.values()]
       .filter((sticker) => sticker.type !== StickerType.Standard)

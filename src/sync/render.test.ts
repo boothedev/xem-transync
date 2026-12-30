@@ -3,8 +3,10 @@ import {
   attachmentUrls,
   customEmojiLink,
   escapeLinkLabel,
+  isMediaAttachment,
   resolveSnippet,
   stickerLinks,
+  stickerUrls,
   type SnippetLookups,
 } from '@/sync/render.js';
 
@@ -113,6 +115,32 @@ describe('attachment URLs and sticker links', () => {
       '[[sticker:wave]](https://cdn.discordapp.com/stickers/3.gif)',
       '[[sticker:lottie]](https://cdn.discordapp.com/stickers/4.png)',
     ]);
+  });
+
+  it('emits bare sticker URLs and drops Standard stickers', () => {
+    expect(
+      stickerUrls([
+        { id: '1', name: 'default', format: PNG_FORMAT, type: STANDARD_STICKER },
+        { id: '2', name: 'crying cat', format: PNG_FORMAT, type: GUILD_STICKER },
+        { id: '3', name: 'wave', format: GIF_FORMAT, type: GUILD_STICKER },
+      ]),
+    ).toEqual([
+      'https://cdn.discordapp.com/stickers/2.png',
+      'https://cdn.discordapp.com/stickers/3.gif',
+    ]);
+  });
+
+  it('classifies image and video attachments as media and everything else as non-media', () => {
+    expect(isMediaAttachment({ url: 'https://cdn/1/a.png', contentType: 'image/png' })).toBe(true);
+    expect(isMediaAttachment({ url: 'https://cdn/1/a.mp4', contentType: 'video/mp4' })).toBe(true);
+    expect(isMediaAttachment({ url: 'https://cdn/1/a.pdf', contentType: 'application/pdf' })).toBe(
+      false,
+    );
+    expect(isMediaAttachment({ url: 'https://cdn/1/voice.ogg', contentType: 'audio/ogg' })).toBe(
+      false,
+    );
+    expect(isMediaAttachment({ url: 'https://cdn/1/a.jpg?ex=1', contentType: null })).toBe(true);
+    expect(isMediaAttachment({ url: 'https://cdn/1/a.txt', contentType: null })).toBe(false);
   });
 });
 

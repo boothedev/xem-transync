@@ -3,6 +3,8 @@ import type { TranslationProvider } from '@/translate/provider.js';
 import {
   buildReplyPrefix,
   buildSyncedParts,
+  type ComponentChunk,
+  type SyncedChunk,
   type SyncedPartsInput,
 } from '@/sync/pipeline.js';
 
@@ -31,6 +33,22 @@ function withEcho(input: SyncedPartsInput) {
   return buildSyncedParts(input, echoProvider);
 }
 
+function textOf(chunk: SyncedChunk): string {
+  if (typeof chunk === 'string') return chunk;
+  const text = chunk.components.find((component) => component.type === 10);
+  return text !== undefined && 'content' in text ? text.content : '';
+}
+
+function componentChunk(chunk: SyncedChunk): ComponentChunk {
+  if (typeof chunk === 'string') throw new Error(`Expected a component chunk, got ${chunk}`);
+  return chunk;
+}
+
+function galleryUrls(chunk: ComponentChunk, galleryIndex = 0): string[] {
+  const galleries = chunk.components.filter((component) => component.type === 12);
+  return galleries[galleryIndex]!.items.map((item) => item.media.url);
+}
+
 describe('buildSyncedParts chunking', () => {
   it('chunks a 4900-char body to <=2000, preferring paragraph breaks, with prefix and links on the first chunk', async () => {
     const paragraphs = ['x'.repeat(700), ...Array.from({ length: 6 }, () => 'y'.repeat(698))];
@@ -48,12 +66,14 @@ describe('buildSyncedParts chunking', () => {
 
     expect(result.chunks.length).toBeGreaterThan(1);
     for (const chunk of result.chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(2_000);
+      const component = componentChunk(chunk);
+      expect(textOf(component).length).toBeLessThanOrEqual(2_000);
+      expect(component.components.every((item) => item.type === 10 || item.type === 12)).toBe(true);
     }
-    expect(result.chunks[0]!.startsWith(REPLY_PREFIX)).toBe(true);
-    expect(result.chunks[0]).toContain(ATTACHMENT);
+    expect(textOf(result.chunks[0]!).startsWith(REPLY_PREFIX)).toBe(true);
+    expect(galleryUrls(componentChunk(result.chunks[0]!))).toEqual([ATTACHMENT]);
     for (const paragraph of paragraphs) {
-      expect(result.chunks.some((chunk) => chunk.includes(paragraph))).toBe(true);
+      expect(result.chunks.some((chunk) => textOf(chunk).includes(paragraph))).toBe(true);
     }
   });
 
@@ -70,9 +90,9 @@ describe('buildSyncedParts chunking', () => {
 
     expect(result.chunks.length).toBeGreaterThan(1);
     for (const chunk of result.chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(2_000);
+      expect(textOf(chunk).length).toBeLessThanOrEqual(2_000);
     }
-    expect(result.chunks.join('')).toBe(body);
+    expect(result.chunks.map(textOf).join('')).toBe(body);
   });
 
   it('never emits empty or whitespace-only chunks when separators fall on boundaries', async () => {
@@ -96,18 +116,17 @@ describe('buildSyncedParts chunking', () => {
       });
 
       expect(result.chunks).toEqual(expected);
-      expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
-      expect(result.chunks.every((chunk) => chunk.length <= 2_000)).toBe(true);
-      expect(result.chunks.join('').replace(/\s/g, '')).toBe(content.replace(/\s/g, ''));
+      expect(result.chunks.every((chunk) => textOf(chunk).trim() !== '')).toBe(true);
+      expect(result.chunks.every((chunk) => textOf(chunk).length <= 2_000)).toBe(true);
+      expect(result.chunks.map(textOf).join('').replace(/\s/g, '')).toBe(content.replace(/\s/g, ''));
     }
   });
 
-  it('does not append an empty chunk when a decorated body ends with a separator', async () => {
-    const firstLimit = 2_000 - REPLY_PREFIX.length - (`\n${ATTACHMENT}`).length;
-    const content = `${'b'.repeat(firstLimit)}\n`;
+  it('does not append an empty component chunk when a decorated body ends with a separator', async () => {
+    const body = `${'b'.repeat(1_800)}\n`;
 
     const result = await withEcho({
-      content,
+      content: body,
       attachments: [{ url: ATTACHMENT }],
       stickers: [],
       replyPrefix: REPLY_PREFIX,
@@ -116,11 +135,10 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toHaveLength(1);
-    expect(result.chunks[0]).toBe(
-      `${REPLY_PREFIX}${'b'.repeat(firstLimit)}\n${ATTACHMENT}`,
-    );
-    expect(result.chunks[0]!.length).toBe(2_000);
-    expect(result.chunks.every((chunk) => chunk.trim() !== '')).toBe(true);
+    const chunk = componentChunk(result.chunks[0]!);
+    expect(textOf(chunk)).toBe(`${REPLY_PREFIX}${body}`);
+    expect(galleryUrls(chunk)).toEqual([ATTACHMENT]);
+    expect(textOf(chunk).trim()).not.toBe('');
   });
 
   it('moves a paragraph that only fails the reduced first-chunk budget instead of cutting it', async () => {
@@ -135,14 +153,15 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks.length).toBe(2);
-    expect(result.chunks[0]).toBe(`${REPLY_PREFIX}${ATTACHMENT}`);
-    expect(result.chunks[1]).toBe(body);
+    expect(textOf(result.chunks[0]!)).toBe(REPLY_PREFIX);
+    expect(galleryUrls(componentChunk(result.chunks[0]!))).toEqual([ATTACHMENT]);
+    expect(textOf(result.chunks[1]!)).toBe(body);
     for (const chunk of result.chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(2_000);
+      expect(textOf(chunk).length).toBeLessThanOrEqual(2_000);
     }
   });
 
-  it('keeps an attachment/sticker-only message to a single chunk of bare URLs then sticker links', async () => {
+  it('puts non-media URLs in a text display and sticker and media URLs in galleries', async () => {
     const result = await withEcho({
       content: '',
       attachments: [
@@ -158,7 +177,74 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      `${ATTACHMENT}\nhttps://example.com/file.txt\n${STICKER_LINE}`,
+      {
+        components: [
+          { type: 10, content: 'https://example.com/file.txt' },
+          { type: 12, items: [{ media: { url: STICKER } }] },
+          { type: 12, items: [{ media: { url: ATTACHMENT } }] },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps inline emoji in the text display before sticker and media galleries', async () => {
+    const result = await withEcho({
+      content: 'look <:ded:7>',
+      attachments: [
+        { url: 'https://cdn.discordapp.com/attachments/1/2/photo.png', contentType: 'image/png' },
+        { url: 'https://cdn.discordapp.com/attachments/1/2/clip.mp4', contentType: 'video/mp4' },
+        { url: 'https://cdn.discordapp.com/attachments/1/2/readme.pdf', contentType: 'application/pdf' },
+      ],
+      stickers: [{ id: '55', name: 'crying cat', format: PNG_FORMAT }],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    expect(result.chunks).toEqual([
+      {
+        components: [
+          {
+            type: 10,
+            content:
+              'look [[emoji:ded]](https://cdn.discordapp.com/emojis/7.webp?size=48)\n' +
+              'https://cdn.discordapp.com/attachments/1/2/readme.pdf',
+          },
+          {
+            type: 12,
+            items: [{ media: { url: STICKER } }],
+          },
+          {
+            type: 12,
+            items: [
+              { media: { url: 'https://cdn.discordapp.com/attachments/1/2/photo.png' } },
+              { media: { url: 'https://cdn.discordapp.com/attachments/1/2/clip.mp4' } },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('splits a gallery with more than ten items and keeps category order', async () => {
+    const attachments = Array.from({ length: 11 }, (_, index) => ({
+      url: `https://cdn.discordapp.com/attachments/1/${index}.png`,
+      contentType: 'image/png',
+    }));
+    const result = await withEcho({
+      content: '',
+      attachments,
+      stickers: [],
+      replyPrefix: '',
+      from: 'en',
+      to: 'en',
+    });
+
+    const component = componentChunk(result.chunks[0]!);
+    expect(component.components).toHaveLength(2);
+    expect(galleryUrls(component, 0)).toHaveLength(10);
+    expect(galleryUrls(component, 1)).toEqual([
+      'https://cdn.discordapp.com/attachments/1/10.png',
     ]);
   });
 
@@ -176,17 +262,26 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      '[[sticker:wave]](https://cdn.discordapp.com/stickers/1.gif)\n' +
-        '[[sticker:cat]](https://cdn.discordapp.com/stickers/2.png)',
+      {
+        components: [
+          {
+            type: 12,
+            items: [
+              { media: { url: 'https://cdn.discordapp.com/stickers/1.gif' } },
+              { media: { url: 'https://cdn.discordapp.com/stickers/2.png' } },
+            ],
+          },
+        ],
+      },
     ]);
   });
 
-  it('emits voice message attachments as bare URLs like any other attachment', async () => {
+  it('puts voice message URLs in the text display as non-media attachments', async () => {
     const result = await withEcho({
       content: '',
       attachments: [
-        { url: 'https://cdn.discordapp.com/attachments/1/voice.ogg' },
-        { url: 'https://cdn.discordapp.com/attachments/1/memo.ogg' },
+        { url: 'https://cdn.discordapp.com/attachments/1/voice.ogg', contentType: 'audio/ogg' },
+        { url: 'https://cdn.discordapp.com/attachments/1/memo.ogg', contentType: 'audio/ogg' },
       ],
       stickers: [],
       replyPrefix: '',
@@ -195,8 +290,16 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      'https://cdn.discordapp.com/attachments/1/voice.ogg\n' +
-        'https://cdn.discordapp.com/attachments/1/memo.ogg',
+      {
+        components: [
+          {
+            type: 10,
+            content:
+              'https://cdn.discordapp.com/attachments/1/voice.ogg\n' +
+              'https://cdn.discordapp.com/attachments/1/memo.ogg',
+          },
+        ],
+      },
     ]);
   });
 
@@ -751,10 +854,10 @@ describe('surrogate-safe chunk boundaries', () => {
       to: 'fr',
     });
 
-    expect(result.chunks.join('')).toBe(content);
+    expect(result.chunks.map(textOf).join('')).toBe(content);
     for (const chunk of result.chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(2_000);
-      expect(hasLoneSurrogate(chunk)).toBe(false);
+      expect(textOf(chunk).length).toBeLessThanOrEqual(2_000);
+      expect(hasLoneSurrogate(textOf(chunk))).toBe(false);
     }
   });
 });

@@ -1,4 +1,4 @@
-import type { Guild } from 'discord.js';
+import { MessageFlags, type Guild } from 'discord.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const mock = vi.hoisted(() => {
@@ -214,6 +214,29 @@ describe('send', () => {
     });
   });
 
+  it('sends component chunks with the components v2 flag and no content', async () => {
+    await primedChannel();
+    const components = [
+      { type: 10 as const, content: 'hello' },
+      {
+        type: 12 as const,
+        items: [{ media: { url: 'https://cdn.discordapp.com/emojis/1.webp?size=48' } }],
+      },
+    ];
+    mock.send.mockResolvedValueOnce({ id: 'm-1' });
+
+    const ids = await send('chan', [{ components }], 'Author', 'avatar');
+
+    expect(ids).toEqual(['m-1']);
+    expect(mock.send).toHaveBeenCalledWith({
+      components,
+      flags: MessageFlags.IsComponentsV2,
+      username: 'Author',
+      avatarURL: 'avatar',
+      allowedMentions: { parse: ['users'] },
+    });
+  });
+
   it('keeps already-delivered ids recorded when a later chunk fails', async () => {
     await primedChannel();
     const recorder = vi.fn();
@@ -254,6 +277,24 @@ describe('copy edit/delete retries', () => {
       code: 10_008,
     });
     expect(fakeChannel.fetchWebhooks).toHaveBeenCalledTimes(fetches);
+  });
+
+  it('edits component chunks with the components v2 flag', async () => {
+    const fakeChannel = channel();
+    const guild = guildFor(fakeChannel);
+    await ensureWebhook(guild, 'chan');
+    mock.editMessage.mockResolvedValueOnce(undefined);
+    const components = [
+      { type: 10 as const, content: 'bonjour' },
+      { type: 12 as const, items: [{ media: { url: 'https://cdn.discordapp.com/stickers/1.png' } }] },
+    ];
+
+    await editCopy('chan', 'message', { components }, guild);
+
+    expect(mock.editMessage).toHaveBeenCalledWith('message', {
+      components,
+      flags: MessageFlags.IsComponentsV2,
+    });
   });
 
   it('does not refresh on a generic failure', async () => {

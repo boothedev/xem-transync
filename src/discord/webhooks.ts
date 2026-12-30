@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   WebhookClient,
   type Guild,
   type NewsChannel,
@@ -6,6 +7,7 @@ import {
   type Webhook,
 } from 'discord.js';
 import { deleteWebhook, getWebhook, upsertWebhook } from '@/db/index.js';
+import type { SyncedChunk } from '@/sync/pipeline.js';
 import {
   isBenignWebhookCleanupError,
   isUnknownWebhookError,
@@ -164,7 +166,7 @@ export type SentChunkRecorder = (messageId: string) => void;
  */
 export async function send(
   channelId: string,
-  chunks: readonly string[],
+  chunks: readonly SyncedChunk[],
   username: string,
   avatarUrl: string,
   onSent?: SentChunkRecorder,
@@ -175,7 +177,12 @@ export async function send(
   for (const chunk of chunks) {
     const message = await withWebhookRetry(channelId, (client) =>
       client.send({
-        content: chunk,
+        ...(typeof chunk === 'string'
+          ? { content: chunk }
+          : {
+              components: chunk.components,
+              flags: MessageFlags.IsComponentsV2,
+            }),
         username: sanitized,
         avatarURL: avatarUrl,
         allowedMentions: { parse: ['users'] },
@@ -192,12 +199,21 @@ export async function send(
 export async function editCopy(
   channelId: string,
   targetMessageId: string,
-  content: string,
+  chunk: SyncedChunk,
   guild?: Guild,
 ): Promise<void> {
   await withWebhookRetry(
     channelId,
-    (client) => client.editMessage(targetMessageId, { content }),
+    (client) =>
+      client.editMessage(
+        targetMessageId,
+        typeof chunk === 'string'
+          ? { content: chunk }
+          : {
+              components: chunk.components,
+              flags: MessageFlags.IsComponentsV2,
+            },
+      ),
     guild,
   );
 }
