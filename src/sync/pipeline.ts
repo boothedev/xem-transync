@@ -1,7 +1,7 @@
 import { ComponentType, type APIMediaGalleryComponent, type APIMessageTopLevelComponent, type APITextDisplayComponent } from 'discord.js';
 import {
   attachmentUrls,
-  customEmojiLink,
+  customEmojiText,
   escapeLinkLabel,
   isMediaAttachment,
   stickerUrls,
@@ -266,7 +266,7 @@ async function translateParts(
   const translatedTemplate = bodyNeedsTranslation
     ? bodyParts.leading + nextTranslation('body') + bodyParts.trailing
     : bodyParts.value;
-  const body = fillTokens(translatedTemplate, tokens, customEmojiLink);
+  const body = fillTokens(translatedTemplate, tokens, customEmojiText);
 
   const replyPrefix =
     input.reply !== undefined && translatedSnippet !== undefined
@@ -278,7 +278,7 @@ async function translateParts(
 
 /**
  * Builds the translated body and media for one target channel. Plain text
- * (including inline custom emoji hyperlinks) with no attachments or stickers
+ * (including inline custom emoji as `:name:`) with no attachments or stickers
  * stays a normal content message; anything else becomes Components V2 text
  * and media galleries. Pure apart from the injected provider call.
  */

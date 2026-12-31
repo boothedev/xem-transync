@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customEmojiLink } from '@/sync/render.js';
+import { customEmojiText } from '@/sync/render.js';
 import { extractTokens, fillTokens } from '@/sync/tokenize.js';
 
 const identity = (token: string): string => token;
@@ -168,13 +168,13 @@ describe('fillTokens', () => {
     expect(fillTokens(template, tokens, identity)).toBe(input);
   });
 
-  it('renders emoji tokens as bracketed image links', () => {
+  it('renders emoji tokens as [:name:] hyperlinks', () => {
     const content = 'hi <:ded:1344108473654313020> <a:wave:42>';
     const { template, tokens } = extractTokens(content);
 
-    expect(fillTokens(template, tokens, customEmojiLink)).toBe(
-      'hi [[emoji:ded]](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
-        '[[emoji:wave]](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+    expect(fillTokens(template, tokens, customEmojiText)).toBe(
+      'hi [:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
+        '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     );
   });
 

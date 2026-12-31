@@ -207,7 +207,7 @@ describe('buildSyncedParts chunking', () => {
           {
             type: 10,
             content:
-              'look [[emoji:ded]](https://cdn.discordapp.com/emojis/7.webp?size=48)\n' +
+              'look [:ded:](https://cdn.discordapp.com/emojis/7.webp?size=48)\n' +
               'https://cdn.discordapp.com/attachments/1/2/readme.pdf',
           },
           {
@@ -317,7 +317,7 @@ describe('buildSyncedParts chunking', () => {
     expect(result.chunks).toEqual([content]);
   });
 
-  it('renders custom emoji tokens in the body as clickable images', async () => {
+  it('renders custom emoji tokens in the body as [:name:] hyperlinks', async () => {
     const content = 'hi <:ded:1344108473654313020> <a:wave:42>';
     const result = await withEcho({
       content,
@@ -329,8 +329,8 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      'hi [[emoji:ded]](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
-        '[[emoji:wave]](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+      'hi [:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48) ' +
+        '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     ]);
   });
 
@@ -346,7 +346,7 @@ describe('buildSyncedParts chunking', () => {
     });
 
     expect(result.chunks).toEqual([
-      '`<:ded:1>` [[emoji:ded]](https://cdn.discordapp.com/emojis/2.webp?size=48) ' +
+      '`<:ded:1>` [:ded:](https://cdn.discordapp.com/emojis/2.webp?size=48) ' +
         '```js\n<:ded:3>\n```',
     ]);
   });
@@ -379,7 +379,7 @@ describe('buildSyncedParts chunking', () => {
     ]);
     expect(calls[0]!.segments[0]).not.toMatch(/<@123>|<:wave:42>|`code`/);
     expect(result.chunks).toEqual([
-      'Bonjour `code` <@123> [[emoji:wave]](https://cdn.discordapp.com/emojis/42.webp?size=48)',
+      'Bonjour `code` <@123> [:wave:](https://cdn.discordapp.com/emojis/42.webp?size=48)',
     ]);
   });
 
@@ -581,7 +581,7 @@ describe('whitespace preservation around translated text', () => {
     );
 
     expect(result.chunks).toEqual([
-      'hello [[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48) world',
+      'hello [:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48) world',
     ]);
   });
 
@@ -599,7 +599,7 @@ describe('whitespace preservation around translated text', () => {
     );
 
     expect(result.chunks).toEqual([
-      'first\n[[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48)\nsecond',
+      'first\n[:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48)\nsecond',
     ]);
   });
 
@@ -658,7 +658,7 @@ describe('whitespace preservation around translated text', () => {
     );
 
     expect(result.chunks).toEqual([
-      '  hello [[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48)\n ',
+      '  hello [:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48)\n ',
     ]);
   });
 });
@@ -748,7 +748,7 @@ describe('placeholder-only bodies', () => {
 
     expect(calls).toBe(0);
     expect(result.chunks).toEqual([
-      '[[emoji:ded]](https://cdn.discordapp.com/emojis/1.webp?size=48)',
+      '[:ded:](https://cdn.discordapp.com/emojis/1.webp?size=48)',
     ]);
   });
 

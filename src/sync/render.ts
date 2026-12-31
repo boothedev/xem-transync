@@ -1,7 +1,7 @@
 import { StickerFormatType, StickerType } from 'discord.js';
 
 /** Longest quoted snippet shown in a reply preamble, in code units. */
-export const SNIPPET_MAX_LENGTH = 280;
+export const SNIPPET_MAX_LENGTH = 40;
 
 const EMOJI_CDN = 'https://cdn.discordapp.com/emojis';
 const STICKER_CDN = 'https://cdn.discordapp.com/stickers';
@@ -14,16 +14,16 @@ export function escapeLinkLabel(text: string): string {
 const CUSTOM_EMOJI_TOKEN = /^<(a?):([\w~]+):(\d+)>$/;
 
 /**
- * Renders one protected token. Custom emoji become clickable image links
- * (GIF for animated, WebP for static); every other token (code, mentions, URLs,
+ * Renders one protected token. Custom emoji become `[:name:]` hyperlinks (GIF
+ * for animated, WebP for static); every other token (code, mentions, URLs,
  * timestamps) stays verbatim.
  */
-export function customEmojiLink(token: string): string {
+export function customEmojiText(token: string): string {
   const match = CUSTOM_EMOJI_TOKEN.exec(token);
   if (match === null) return token;
   const [, animated, name, id] = match;
   const extension = animated === 'a' ? 'gif' : 'webp';
-  return `[[emoji:${name}]](${EMOJI_CDN}/${id}.${extension}?size=48)`;
+  return `[:${name}:](${EMOJI_CDN}/${id}.${extension}?size=48)`;
 }
 
 export interface AttachmentUrlInput {
@@ -110,6 +110,8 @@ export interface SnippetLookups {
 }
 
 const SNIPPET_ENTITY = /<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<a?:([\w~]+):(\d+)>/g;
+const RENDERED_EMOJI_LINK =
+  /\[\[emoji:([\w~]+)\]\]\([^)]*\)|\[:([\w~]+):\]\([^)]*\)/g;
 
 async function resolvedName(
   lookup: SnippetLookup,
@@ -131,16 +133,26 @@ function normalizeSnippet(text: string): string {
 
 /**
  * Converts a referenced message's raw content into the plain quoted snippet:
- * mentions become readable names, custom emoji become `:name:`, newlines become
- * single spaces, and over-long text is truncated with an ellipsis. Lookup
- * failures fall back to the raw id and never reject.
+ * mentions become readable names, custom emoji (raw or legacy rendered link)
+ * become `:name:`, newlines become single spaces, and over-long text is
+ * truncated with an ellipsis. Lookup failures fall back to the raw id and never
+ * reject.
  */
 export async function resolveSnippet(
   content: string,
   lookups: SnippetLookups,
 ): Promise<string> {
   // Spoilers are flattened into plain quoted text; only the bars are dropped.
-  const source = content.replace(/\|\|/g, '');
+  // Copies carry emoji as Markdown links (current `[:name:](url)` and legacy
+  // `[[emoji:name]](url)`); collapse them to `:name:` before length checks so
+  // URLs and ids never reach the quote.
+  const source = content
+    .replace(/\|\|/g, '')
+    .replace(
+      RENDERED_EMOJI_LINK,
+      (_match, legacy: string | undefined, current: string | undefined) =>
+        `:${legacy ?? current}:`,
+    );
   const parts: Array<string | Promise<string>> = [];
   const pattern = new RegExp(SNIPPET_ENTITY.source, 'g');
   let lastIndex = 0;
@@ -166,7 +178,7 @@ export async function resolveSnippet(
   const text = normalizeSnippet((await Promise.all(parts)).join(''));
   if (text.length <= SNIPPET_MAX_LENGTH) return text;
 
-  let end = SNIPPET_MAX_LENGTH;
+  let end = SNIPPET_MAX_LENGTH - 2;
   const previous = text.charCodeAt(end - 1);
   const next = text.charCodeAt(end);
   if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {

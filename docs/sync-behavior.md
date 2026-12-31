@@ -49,10 +49,10 @@ Empty categories are omitted. Galleries hold at most ten items each, so a catego
 
 ### Custom emoji
 
-Custom emoji stay in the message text as clickable image hyperlinks:
+Custom emoji stay in the message text as `[:name:]` hyperlinks:
 
 ```md
-[[emoji:<name>]](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)
+[:<name>:](https://cdn.discordapp.com/emojis/<id>.<webp|gif>?size=48)
 ```
 
 Animated emoji use `.gif` so animation is preserved; static emoji use `.webp`. Emoji inside code stays literal.

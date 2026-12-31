@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   attachmentUrls,
-  customEmojiLink,
+  customEmojiText,
   escapeLinkLabel,
   isMediaAttachment,
   resolveSnippet,
@@ -29,21 +29,21 @@ describe('escapeLinkLabel', () => {
   });
 });
 
-describe('customEmojiLink', () => {
-  it('links static emoji as webp and animated emoji as gif', () => {
-    expect(customEmojiLink('<:ded:1344108473654313020>')).toBe(
-      '[[emoji:ded]](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
+describe('customEmojiText', () => {
+  it('renders static and animated custom emoji as [:name:] hyperlinks', () => {
+    expect(customEmojiText('<:ded:1344108473654313020>')).toBe(
+      '[:ded:](https://cdn.discordapp.com/emojis/1344108473654313020.webp?size=48)',
     );
-    expect(customEmojiLink('<a:wave:42>')).toBe(
-      '[[emoji:wave]](https://cdn.discordapp.com/emojis/42.gif?size=48)',
+    expect(customEmojiText('<a:wave:42>')).toBe(
+      '[:wave:](https://cdn.discordapp.com/emojis/42.gif?size=48)',
     );
   });
 
   it('leaves code, mentions and other tokens verbatim', () => {
-    expect(customEmojiLink('`<:ded:1>`')).toBe('`<:ded:1>`');
-    expect(customEmojiLink('`<a:wave:1>`')).toBe('`<a:wave:1>`');
-    expect(customEmojiLink('<@123>')).toBe('<@123>');
-    expect(customEmojiLink('https://example.com')).toBe('https://example.com');
+    expect(customEmojiText('`<:ded:1>`')).toBe('`<:ded:1>`');
+    expect(customEmojiText('`<a:wave:1>`')).toBe('`<a:wave:1>`');
+    expect(customEmojiText('<@123>')).toBe('<@123>');
+    expect(customEmojiText('https://example.com')).toBe('https://example.com');
   });
 });
 
@@ -146,16 +146,16 @@ describe('attachment URLs and sticker links', () => {
 
 describe('resolveSnippet', () => {
   it('resolves user, channel and role mentions and strips custom emoji names', async () => {
-    const snippet = await resolveSnippet(
-      'hi <@1> <@!2> in <#3> <@&4> <:ded:5> <a:wave:6>',
-      lookups({
-        user: (id) => (id === '1' ? 'Alice' : undefined),
-        channel: (id) => (id === '3' ? 'general' : undefined),
-        role: (id) => (id === '4' ? 'Mods' : undefined),
-      }),
-    );
+    const resolvers = lookups({
+      user: (id) => (id === '1' ? 'Alice' : undefined),
+      channel: (id) => (id === '3' ? 'general' : undefined),
+      role: (id) => (id === '4' ? 'Mods' : undefined),
+    });
 
-    expect(snippet).toBe('hi @Alice @2 in #general @Mods :ded: :wave:');
+    expect(await resolveSnippet('hi <@1> <@!2> <#3>', resolvers)).toBe('hi @Alice @2 #general');
+    expect(await resolveSnippet('<@&4> <:d:5> <a:w:6>', resolvers)).toBe(
+      '@Mods :d: :w:',
+    );
   });
 
   it('falls back to raw ids when lookups miss or throw, never rejecting', async () => {
@@ -191,19 +191,30 @@ describe('resolveSnippet', () => {
     expect(snippet).toBe('a b c d');
   });
 
-  it('truncates to 280 characters and appends an ellipsis only when longer', async () => {
-    const short = 'x'.repeat(280);
+  it('turns rendered emoji links into :name: before truncating', async () => {
+    const link = '[:party:](https://cdn.discordapp.com/emojis/123.webp?size=48)';
+    const legacy = '[[emoji:old]](https://cdn.discordapp.com/emojis/9.webp?size=48)';
+    expect(await resolveSnippet(link, lookups())).toBe(':party:');
+    expect(await resolveSnippet(legacy, lookups())).toBe(':old:');
+
+    const snippet = await resolveSnippet(`hello ${link} ${'x'.repeat(60)}`, lookups());
+    expect(snippet).toBe(`hello :party: ${'x'.repeat(24)}…`);
+    expect(snippet).toHaveLength(39);
+  });
+
+  it('truncates past 40 characters by cutting at 38 and appending an ellipsis', async () => {
+    const short = 'x'.repeat(40);
     expect(await resolveSnippet(short, lookups())).toBe(short);
 
     const long = await resolveSnippet('y'.repeat(300), lookups());
-    expect(long).toBe(`${'y'.repeat(280)}…`);
-    expect(long).toHaveLength(281);
+    expect(long).toBe(`${'y'.repeat(38)}…`);
+    expect(long).toHaveLength(39);
   });
 
   it('does not cut between the surrogate halves of an emoji', async () => {
-    const snippet = await resolveSnippet(`${'a'.repeat(279)}😀`, lookups());
+    const snippet = await resolveSnippet(`${'a'.repeat(37)}😀aa`, lookups());
 
-    expect(snippet).toBe(`${'a'.repeat(279)}…`);
-    expect(snippet).toHaveLength(280);
+    expect(snippet).toBe(`${'a'.repeat(37)}…`);
+    expect(snippet).toHaveLength(38);
   });
 });

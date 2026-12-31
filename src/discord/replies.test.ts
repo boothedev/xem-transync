@@ -158,7 +158,7 @@ describe('resolveReply', () => {
     });
     const referenced = fakeMessage({
       id: 'ref',
-      content: 'bonjour',
+      content: 'bonjour <:wave:42> [:party:](https://cdn.discordapp.com/emojis/7.webp?size=48)',
       channelId: 'target-channel',
       authorId: 'source-author',
       guild,
@@ -171,7 +171,7 @@ describe('resolveReply', () => {
       authorId: 'source-author',
       sourceChannelId: 'source-channel',
       sourceMessageId: 'source-message',
-      snippet: 'bonjour',
+      snippet: 'bonjour :wave: :party:',
     });
   });
 
