@@ -10,10 +10,10 @@ import {
   type SnippetLookups,
 } from '@/sync/render.js';
 
-/** Discord StickerType / StickerFormatType values, kept numeric for pure tests. */
-const STANDARD_STICKER = 1;
-const GUILD_STICKER = 2;
+/** Discord StickerFormatType values, kept numeric for pure tests. */
 const PNG_FORMAT = 1;
+const APNG_FORMAT = 2;
+const LOTTIE_FORMAT = 3;
 const GIF_FORMAT = 4;
 
 const lookups = (overrides: Partial<SnippetLookups> = {}): SnippetLookups => ({
@@ -102,31 +102,33 @@ describe('attachment URLs and sticker links', () => {
     ).toEqual(['https://cdn.discordapp.com/attachments/1/a.png']);
   });
 
-  it('drops Standard stickers and maps formats to extensions', () => {
+  it('links renderable stickers, including Standard APNG, and skips Lottie', () => {
     expect(
       stickerLinks([
-        { id: '1', name: 'default', format: PNG_FORMAT, type: STANDARD_STICKER },
-        { id: '2', name: 'crying cat', format: PNG_FORMAT, type: GUILD_STICKER },
-        { id: '3', name: 'wave', format: GIF_FORMAT, type: GUILD_STICKER },
-        { id: '4', name: 'lottie', format: 3, type: GUILD_STICKER },
+        { id: '1', name: 'standard wave', format: APNG_FORMAT },
+        { id: '2', name: 'crying cat', format: PNG_FORMAT },
+        { id: '3', name: 'wave', format: GIF_FORMAT },
+        { id: '4', name: 'lottie', format: LOTTIE_FORMAT },
       ]),
     ).toEqual([
+      '[[sticker:standard wave]](https://cdn.discordapp.com/stickers/1.png)',
       '[[sticker:crying cat]](https://cdn.discordapp.com/stickers/2.png)',
-      '[[sticker:wave]](https://cdn.discordapp.com/stickers/3.gif)',
-      '[[sticker:lottie]](https://cdn.discordapp.com/stickers/4.png)',
+      '[[sticker:wave]](https://media.discordapp.net/stickers/3.gif)',
     ]);
   });
 
-  it('emits bare sticker URLs and drops Standard stickers', () => {
+  it('emits bare sticker URLs for renderable formats and skips Lottie', () => {
     expect(
       stickerUrls([
-        { id: '1', name: 'default', format: PNG_FORMAT, type: STANDARD_STICKER },
-        { id: '2', name: 'crying cat', format: PNG_FORMAT, type: GUILD_STICKER },
-        { id: '3', name: 'wave', format: GIF_FORMAT, type: GUILD_STICKER },
+        { id: '1', name: 'standard wave', format: APNG_FORMAT },
+        { id: '2', name: 'crying cat', format: PNG_FORMAT },
+        { id: '3', name: 'wave', format: GIF_FORMAT },
+        { id: '4', name: 'lottie', format: LOTTIE_FORMAT },
       ]),
     ).toEqual([
+      'https://cdn.discordapp.com/stickers/1.png',
       'https://cdn.discordapp.com/stickers/2.png',
-      'https://cdn.discordapp.com/stickers/3.gif',
+      'https://media.discordapp.net/stickers/3.gif',
     ]);
   });
 

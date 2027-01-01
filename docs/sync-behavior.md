@@ -32,7 +32,7 @@ A reply copy starts with a blockquote pointing at the referenced message in the 
 
 - The referenced author is shown as a user mention.
 - The quoted snippet is flattened to plain text before translation: user, role, and channel mentions become `@name` / `#name`, custom emoji become `:name:`, spoiler markers are removed, and newlines collapse to spaces.
-- The snippet is truncated at 280 characters with an ellipsis.
+- The snippet is capped at 40 characters: longer quotes are cut at 38 characters and end with an ellipsis.
 - The quote links to the referenced message's translated copy in the channel where the reply is posted; when that channel is the referenced message's own channel, it links to the source message itself. If the target channel has no copy — the referenced message is outside the group or was never synced — the link falls back to the original source message.
 - If the replied-to message is itself a copy delivered by the bot, the quote's text comes from the **original source message**, so the rendered copy is not translated a second time. If the source message cannot be fetched, the copy's content is used as a fallback.
 - When the referenced message has no text, the quote uses a small label instead: `attachment` for an attachment-only message, `sticker` for a sticker-only message, or `message` when there is nothing else. The label is translated and rendered as the quote's link text.
@@ -59,13 +59,14 @@ Animated emoji use `.gif` so animation is preserved; static emoji use `.webp`. E
 
 ### Stickers
 
-Stickers use their CDN image URL:
+Renderable stickers use their CDN image URL:
 
 ```text
-https://cdn.discordapp.com/stickers/<id>.<png|gif>
+https://cdn.discordapp.com/stickers/<id>.png
+https://media.discordapp.net/stickers/<id>.gif
 ```
 
-Discord's default (standard) stickers are ignored. Animated GIF stickers use `.gif`; other formats use `.png`.
+PNG, APNG, and GIF stickers are included, including Discord's default (standard) stickers. GIF stickers use the media host. Lottie stickers are skipped because Discord serves them as JSON rather than a renderable image, and webhooks cannot send sticker messages directly.
 
 ### Attachments
 
@@ -120,7 +121,7 @@ Each target is synced independently. If one target fails, the error is logged an
 - No backfill: messages sent while the bot was offline are not synced.
 - Synced channels are visible to all members; there is no per-language channel hiding.
 - Spoiler tags are lost on linked attachments.
-- Lottie stickers may not render as images in media galleries.
+- Lottie stickers are skipped: their CDN endpoint serves JSON, and webhooks cannot send sticker messages directly.
 - Voice messages are linked, not transcribed.
 - Reactions are not synced.
 - Unbinding a channel or deleting a group/channel does not remove already-delivered messages from history; they stop receiving future edits and deletes.

@@ -1,10 +1,11 @@
-import { StickerFormatType, StickerType } from 'discord.js';
+import { StickerFormatType } from 'discord.js';
 
 /** Longest quoted snippet shown in a reply preamble, in code units. */
 export const SNIPPET_MAX_LENGTH = 40;
 
 const EMOJI_CDN = 'https://cdn.discordapp.com/emojis';
 const STICKER_CDN = 'https://cdn.discordapp.com/stickers';
+const STICKER_MEDIA_CDN = 'https://media.discordapp.net/stickers';
 
 /** Escapes characters that would otherwise break a Markdown link label. */
 export function escapeLinkLabel(text: string): string {
@@ -65,33 +66,39 @@ export interface StickerLinkInput {
   id: string;
   name: string;
   format: number;
-  /** Discord's `StickerType`; `Standard` stickers are not linked. */
-  type?: number | null;
 }
 
-/** PNG for static/APNG/Lottie, GIF for animated GIF stickers. */
+/** PNG for static/APNG stickers, GIF for animated GIF stickers. */
 export function stickerExtension(format: number): string {
   return format === StickerFormatType.GIF ? 'gif' : 'png';
 }
 
+/**
+ * Sticker CDN URL for renderable formats. GIF stickers are served from the
+ * media host; Lottie stickers have no image endpoint (only `.json`).
+ */
 function stickerUrl(sticker: StickerLinkInput): string {
-  return `${STICKER_CDN}/${sticker.id}.${stickerExtension(sticker.format)}`;
+  return sticker.format === StickerFormatType.GIF
+    ? `${STICKER_MEDIA_CDN}/${sticker.id}.gif`
+    : `${STICKER_CDN}/${sticker.id}.png`;
 }
 
-/** One CDN image URL per linkable sticker, in input order. */
+/** One CDN image URL per renderable sticker, in input order. */
 export function stickerUrls(stickers: readonly StickerLinkInput[]): string[] {
   return stickers
-    .filter((sticker) => sticker.type !== StickerType.Standard)
+    .filter((sticker) => sticker.format !== StickerFormatType.Lottie)
     .map(stickerUrl);
 }
 
 /**
- * One masked link per linkable sticker, in input order. Discord's default
- * (Standard) stickers are dropped because their CDN URL is not public content.
+ * One masked link per renderable sticker, in input order. Lottie stickers are
+ * skipped because Discord serves them as JSON rather than a renderable image;
+ * Standard PNG/APNG stickers use the same public CDN image endpoint as guild
+ * stickers.
  */
 export function stickerLinks(stickers: readonly StickerLinkInput[]): string[] {
   return stickers
-    .filter((sticker) => sticker.type !== StickerType.Standard)
+    .filter((sticker) => sticker.format !== StickerFormatType.Lottie)
     .map(
       (sticker) =>
         `[[sticker:${escapeLinkLabel(sticker.name)}]](${stickerUrl(sticker)})`,

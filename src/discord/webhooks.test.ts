@@ -5,6 +5,8 @@ const mock = vi.hoisted(() => {
   const send = vi.fn();
   const editMessage = vi.fn();
   const deleteMessage = vi.fn();
+  const fetchMessage = vi.fn();
+  const restPatch = vi.fn();
   const instances: Array<{ id: string; token: string }> = [];
 
   class FakeWebhookClient {
@@ -13,6 +15,8 @@ const mock = vi.hoisted(() => {
     readonly send = send;
     readonly editMessage = editMessage;
     readonly deleteMessage = deleteMessage;
+    readonly fetchMessage = fetchMessage;
+    readonly rest = { patch: restPatch };
 
     constructor(options: { id: string; token: string }) {
       this.id = options.id;
@@ -21,7 +25,15 @@ const mock = vi.hoisted(() => {
     }
   }
 
-  return { send, editMessage, deleteMessage, instances, FakeWebhookClient };
+  return {
+    send,
+    editMessage,
+    deleteMessage,
+    fetchMessage,
+    restPatch,
+    instances,
+    FakeWebhookClient,
+  };
 });
 
 vi.mock('discord.js', async (importOriginal) => {
@@ -101,6 +113,10 @@ beforeEach(() => {
   mock.send.mockReset();
   mock.editMessage.mockReset();
   mock.deleteMessage.mockReset();
+  mock.fetchMessage.mockReset();
+  mock.fetchMessage.mockResolvedValue({ flags: 0 });
+  mock.restPatch.mockReset();
+  mock.restPatch.mockResolvedValue(undefined);
   mock.instances.length = 0;
 });
 
@@ -263,6 +279,10 @@ describe('copy edit/delete retries', () => {
     await editCopy('chan', 'message', 'content', guild);
 
     expect(mock.editMessage).toHaveBeenCalledTimes(2);
+    expect(mock.editMessage).toHaveBeenLastCalledWith('message', {
+      content: 'content',
+      allowedMentions: { parse: ['users'] },
+    });
     expect(fakeChannel.fetchWebhooks).toHaveBeenCalledTimes(2);
   });
 
@@ -283,6 +303,7 @@ describe('copy edit/delete retries', () => {
     const fakeChannel = channel();
     const guild = guildFor(fakeChannel);
     await ensureWebhook(guild, 'chan');
+    mock.fetchMessage.mockResolvedValueOnce({ flags: MessageFlags.IsComponentsV2 });
     mock.editMessage.mockResolvedValueOnce(undefined);
     const components = [
       { type: 10 as const, content: 'bonjour' },
@@ -294,7 +315,48 @@ describe('copy edit/delete retries', () => {
     expect(mock.editMessage).toHaveBeenCalledWith('message', {
       components,
       flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: ['users'] },
     });
+  });
+
+  it('keeps editing a components v2 copy as a text display when the chunk becomes plain', async () => {
+    const fakeChannel = channel();
+    const guild = guildFor(fakeChannel);
+    await ensureWebhook(guild, 'chan');
+    mock.fetchMessage.mockResolvedValueOnce({ flags: MessageFlags.IsComponentsV2 });
+    mock.editMessage.mockResolvedValueOnce(undefined);
+
+    await editCopy('chan', 'message', 'plain text', guild);
+
+    expect(mock.editMessage).toHaveBeenCalledWith('message', {
+      components: [{ type: 10, content: 'plain text' }],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: ['users'] },
+    });
+  });
+
+  it('converts an ordinary copy to components v2 while clearing content and embeds', async () => {
+    const fakeChannel = channel();
+    const guild = guildFor(fakeChannel);
+    await ensureWebhook(guild, 'chan');
+    const components = [{ type: 10 as const, content: 'bonjour' }];
+
+    await editCopy('chan', 'message', { components }, guild);
+
+    expect(mock.editMessage).not.toHaveBeenCalled();
+    expect(mock.restPatch).toHaveBeenCalledWith(
+      expect.stringContaining('/webhooks/created/token-1/messages/message'),
+      {
+        body: {
+          content: null,
+          embeds: [],
+          components,
+          flags: MessageFlags.IsComponentsV2,
+          allowed_mentions: { parse: ['users'] },
+        },
+        auth: false,
+      },
+    );
   });
 
   it('does not refresh on a generic failure', async () => {

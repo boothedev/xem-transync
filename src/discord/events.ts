@@ -1,6 +1,5 @@
 import {
   Events,
-  StickerType,
   type Client,
   type DMChannel,
   type Guild,
@@ -17,17 +16,20 @@ import {
   deleteGroup,
   getChannel,
   getCopiesBySourceMessage,
+  getCopyByTargetMessage,
   getGroupChannels,
   insertCopy,
   type Channel,
   type Copy,
 } from '@/db/index.js';
-import { buildSyncedParts, type SyncedPartsInput } from '@/sync/pipeline.js';
+import { buildSyncedParts, type SyncedPartsInput, type SyncedSticker } from '@/sync/pipeline.js';
 import type { TranslationProvider } from '@/translate/provider.js';
 import { planChunkChanges } from '@/discord/chunk-plan.js';
 import { hasSyncedChanges, isIgnored } from '@/discord/filters.js';
 import { createKeyedQueue } from '@/discord/message-queue.js';
 import {
+  clearReplyCache,
+  forgetCopy,
   rememberCopy,
   replyLinkFor,
   resolveReply,
@@ -46,6 +48,7 @@ function syncedInput(
   message: Message,
   guildId: string,
   targetChannelId: string,
+  stickers: readonly SyncedSticker[],
   from: string,
   to: string,
   reply: ResolvedReply | null,
@@ -56,13 +59,7 @@ function syncedInput(
       url: attachment.url,
       contentType: attachment.contentType,
     })),
-    stickers: [...message.stickers.values()]
-      .filter((sticker) => sticker.type !== StickerType.Standard)
-      .map((sticker) => ({
-        id: sticker.id,
-        name: sticker.name,
-        format: sticker.format,
-      })),
+    stickers,
     from,
     to,
   };
@@ -100,6 +97,11 @@ function recordCopy(message: Message, targetChannelId: string, targetMessageId: 
   rememberCopy(copy);
 }
 
+function untrackCopy(row: Copy): void {
+  deleteCopyRow(row.id);
+  forgetCopy(row);
+}
+
 async function reportFailure(
   message: Message,
   targetChannelId: string,
@@ -122,13 +124,14 @@ async function syncToTarget(
   source: Channel,
   target: Channel,
   reply: ResolvedReply | null,
+  stickers: readonly SyncedSticker[],
   provider: TranslationProvider,
 ): Promise<void> {
   await ensureWebhook(message.guild!, target.channel_id);
 
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
-    syncedInput(message, guildId, target.channel_id, source.lang, target.lang, reply),
+    syncedInput(message, guildId, target.channel_id, stickers, source.lang, target.lang, reply),
     provider,
   );
 
@@ -154,11 +157,16 @@ export async function handleMessageCreate(
   if (targets.length === 0) return;
 
   const reply = await resolveReply(message);
+  const stickers: SyncedSticker[] = [...message.stickers.values()].map((sticker) => ({
+    id: sticker.id,
+    name: sticker.name,
+    format: sticker.format,
+  }));
 
   await Promise.allSettled(
     targets.map(async (target) => {
       try {
-        await syncToTarget(message, guild.id, source, target, reply, provider);
+        await syncToTarget(message, guild.id, source, target, reply, stickers, provider);
       } catch (error) {
         await reportFailure(message, target.channel_id, error);
       }
@@ -193,6 +201,11 @@ export async function handleMessageUpdate(
   if (copies.length === 0) return;
 
   const reply = await resolveReply(message);
+  const stickers: SyncedSticker[] = [...message.stickers.values()].map((sticker) => ({
+    id: sticker.id,
+    name: sticker.name,
+    format: sticker.format,
+  }));
   const copiesByTarget = new Map<string, Copy[]>();
   for (const copy of copies) {
     const list = copiesByTarget.get(copy.target_channel_id) ?? [];
@@ -203,7 +216,7 @@ export async function handleMessageUpdate(
   await Promise.allSettled(
     [...copiesByTarget.entries()].map(async ([targetChannelId, rows]) => {
       try {
-        await updateTarget(message, guild.id, source, targetChannelId, rows, reply, provider);
+        await updateTarget(message, guild.id, source, targetChannelId, rows, reply, stickers, provider);
       } catch (error) {
         await reportFailure(message, targetChannelId, error);
       }
@@ -218,16 +231,17 @@ async function updateTarget(
   targetChannelId: string,
   rows: Copy[],
   reply: ResolvedReply | null,
+  stickers: readonly SyncedSticker[],
   provider: TranslationProvider,
 ): Promise<void> {
   const target = getChannel(targetChannelId);
-  if (target === undefined) return;
+  if (target === undefined || target.group_id !== source.group_id) return;
 
   await ensureWebhook(message.guild!, targetChannelId);
 
   const { username, avatarUrl } = identity(message);
   const parts = await buildSyncedParts(
-    syncedInput(message, guildId, targetChannelId, source.lang, target.lang, reply),
+    syncedInput(message, guildId, targetChannelId, stickers, source.lang, target.lang, reply),
     provider,
   );
   const plan = planChunkChanges(rows, parts.chunks.length);
@@ -269,7 +283,7 @@ async function updateTarget(
       }
     }
 
-    for (const row of gapRows) deleteCopyRow(row.id);
+    for (const row of gapRows) untrackCopy(row);
 
     const chunksToSend = parts.chunks.slice(firstGap);
     if (chunksToSend.length > 0) {
@@ -287,10 +301,10 @@ async function updateTarget(
         row.target_message_id,
         message.guild ?? undefined,
       );
-      deleteCopyRow(row.id);
+      untrackCopy(row);
     } catch (error) {
       if (isGoneError(error)) {
-        deleteCopyRow(row.id);
+        untrackCopy(row);
       } else {
         // Keep tracking the row so a later edit can retry the deletion.
         console.error(`Failed to delete surplus copy ${row.target_message_id}:`, error);
@@ -317,10 +331,10 @@ async function deleteSourceCopies(messageId: string, guild?: Guild): Promise<voi
   for (const row of getCopiesBySourceMessage(messageId)) {
     try {
       await deleteWebhookCopy(row.target_channel_id, row.target_message_id, guild);
-      deleteCopyRow(row.id);
+      untrackCopy(row);
     } catch (error) {
       if (isGoneError(error)) {
-        deleteCopyRow(row.id);
+        untrackCopy(row);
       } else {
         // Keep the row: a failed remote deletion must not silently untrack a
         // message that may still be visible in the target channel.
@@ -338,7 +352,9 @@ export async function handleMessageDelete(message: Message | PartialMessage): Pr
   }
 
   // Deleting a delivered copy never cascades to its source or sibling copies.
+  const copy = getCopyByTargetMessage(message.id);
   deleteCopiesByTargetMessage(message.id);
+  if (copy !== undefined) forgetCopy(copy);
 }
 
 export async function handleChannelDelete(
@@ -350,6 +366,7 @@ export async function handleChannelDelete(
   deleteChannel(channel.id);
   await deleteChannelWebhook(channel.guild, channel.id);
   deleteCopiesByChannel(channel.id);
+  clearReplyCache();
 
   if (binding !== undefined && countGroupChannels(binding.group_id) === 0) {
     deleteGroup(binding.group_id);

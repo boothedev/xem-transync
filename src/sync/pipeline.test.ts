@@ -248,13 +248,14 @@ describe('buildSyncedParts chunking', () => {
     ]);
   });
 
-  it('uses gif for animated stickers and png otherwise', async () => {
+  it('uses the media host for GIF stickers, keeps APNG, and skips Lottie', async () => {
     const result = await withEcho({
       content: '',
       attachments: [],
       stickers: [
         { id: '1', name: 'wave', format: GIF_FORMAT },
-        { id: '2', name: 'cat', format: 3 },
+        { id: '2', name: 'standard', format: 2 },
+        { id: '3', name: 'cat', format: 3 },
       ],
       replyPrefix: '',
       from: 'en',
@@ -267,7 +268,7 @@ describe('buildSyncedParts chunking', () => {
           {
             type: 12,
             items: [
-              { media: { url: 'https://cdn.discordapp.com/stickers/1.gif' } },
+              { media: { url: 'https://media.discordapp.net/stickers/1.gif' } },
               { media: { url: 'https://cdn.discordapp.com/stickers/2.png' } },
             ],
           },

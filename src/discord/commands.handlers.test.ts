@@ -169,6 +169,13 @@ describe('/sync bind', () => {
     const second = insertGroup('guild-1', 'second');
     const channel = { id: 'chan-1', name: 'general' };
     upsertChannel('guild-1', channel.id, first.id, 'en');
+    insertCopy({
+      source_message_id: 'message-1',
+      source_channel_id: channel.id,
+      source_author_id: 'author-1',
+      target_channel_id: 'other',
+      target_message_id: 'copy-1',
+    });
 
     const bind = interaction({
       subcommand: 'bind',
@@ -178,6 +185,7 @@ describe('/sync bind', () => {
     await handleInteraction(bind.value, provider);
 
     expect(getChannel(channel.id)).toMatchObject({ group_id: second.id, lang: 'fr' });
+    expect(getCopiesBySourceMessage('message-1')).toEqual([]);
     expect(bind.reply).toHaveBeenCalledWith({
       content: 'Bound #general to group "second" (French/fr).',
       flags: MessageFlags.Ephemeral,

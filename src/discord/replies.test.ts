@@ -1,6 +1,6 @@
-import type { Guild, Message } from 'discord.js';
+import { ComponentType, type Guild, type Message } from 'discord.js';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { db, insertCopy } from '@/db/index.js';
+import { db, deleteCopy, insertCopy } from '@/db/index.js';
 import { buildReplyPrefix } from '@/sync/pipeline.js';
 import {
   ATTACHMENT_QUOTE_LABEL,
@@ -8,6 +8,7 @@ import {
   REPLY_CACHE_MAX_ENTRIES,
   STICKER_QUOTE_LABEL,
   clearReplyCache,
+  forgetCopy,
   rememberCopy,
   replyLinkFor,
   resolveReply,
@@ -44,6 +45,7 @@ function fakeMessage(options: {
   referenceId?: string | null;
   guild: Guild;
   referenced?: Message;
+  components?: Array<{ type: ComponentType; content?: string }>;
 }): Message {
   const channel = {
     id: options.channelId ?? 'channel',
@@ -65,6 +67,7 @@ function fakeMessage(options: {
       (options.attachments ?? []).map((attachment) => [attachment.id, attachment]),
     ),
     stickers: new Map((options.stickers ?? []).map((sticker) => [sticker.id, sticker])),
+    components: options.components ?? [],
     reference: options.referenceId ? { messageId: options.referenceId } : null,
     partial: false,
   } as unknown as Message;
@@ -175,6 +178,17 @@ describe('resolveReply', () => {
     });
   });
 
+  it('reads text display components when a Components V2 copy has no content', async () => {
+    const guild = guildFor({});
+    const copy = fakeMessage({
+      content: '',
+      guild,
+      components: [{ type: ComponentType.TextDisplay, content: 'bonjour <@1>' }],
+    });
+
+    expect(await snippetForMessage(copy, guild)).toBe('bonjour @Alice');
+  });
+
   it('uses non-empty labels for attachment- and sticker-only messages', async () => {
     const guild = guildFor({});
     const attachment = fakeMessage({
@@ -275,6 +289,24 @@ describe('replyLinkFor', () => {
       channelId: 'target-channel',
       messageId: 'copy-1',
     });
+  });
+
+  it('forgets a deleted copy while keeping other cached chunks', () => {
+    const first = insertCopy(copyRow);
+    const second = insertCopy({ ...copyRow, target_message_id: 'copy-2' });
+    rememberCopy(first);
+    rememberCopy(second);
+
+    deleteCopy(first.id);
+    forgetCopy(first);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual({
+      channelId: 'target-channel',
+      messageId: 'copy-2',
+    });
+
+    deleteCopy(second.id);
+    forgetCopy(second);
+    expect(replyLinkFor(reply, 'target-channel')).toEqual(sourceLink);
   });
 
   it('evicts the oldest cached copies beyond capacity', () => {

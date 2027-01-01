@@ -26,6 +26,7 @@ import {
 import type { TranslationProvider } from '@/translate/provider.js';
 import { resolveGuildChannel } from '@/discord/channels.js';
 import { buildSyncListEmbed, MAX_EMBED_FIELDS, type SyncListEntry } from '@/discord/list-embed.js';
+import { clearReplyCache } from '@/discord/replies.js';
 import { deleteChannelWebhook } from '@/discord/webhooks.js';
 
 const syncCommand = new SlashCommandBuilder()
@@ -360,6 +361,11 @@ async function handleBind(
     return;
   }
 
+  const previous = getChannel(channel.id);
+  if (previous !== undefined && previous.group_id !== group.id) {
+    deleteCopiesByChannel(channel.id);
+    clearReplyCache();
+  }
   upsertChannel(guild.id, channel.id, group.id, language);
 
   await interaction.reply({
@@ -495,6 +501,16 @@ async function handleBindBulk(
     resolved.push({ ...pair, language });
   }
 
+  const moved = resolved
+    .map((pair) => pair.channel.id)
+    .filter((channelId) => {
+      const previous = getChannel(channelId);
+      return previous !== undefined && previous.group_id !== group.id;
+    });
+  if (moved.length > 0) {
+    deleteCopiesInvolvingChannels(moved);
+    clearReplyCache();
+  }
   upsertChannels(
     guild.id,
     resolved.map((pair) => ({
@@ -529,6 +545,7 @@ async function handleUnbind(interaction: ChatInputCommandInteraction<'cached'>):
   deleteChannel(channel.id);
   await deleteChannelWebhook(guild, channel.id);
   deleteCopiesByChannel(channel.id);
+  clearReplyCache();
   await interaction.editReply(`Unbound #${channel.name}.`);
 }
 
@@ -550,6 +567,7 @@ async function handleDelete(interaction: ChatInputCommandInteraction<'cached'>):
     await deleteChannelWebhook(guild, channel.channel_id);
   }
   deleteCopiesInvolvingChannels(channels.map((channel) => channel.channel_id));
+  clearReplyCache();
   deleteGroup(group.id);
   await interaction.editReply(`Deleted group "${group.name}".`);
 }

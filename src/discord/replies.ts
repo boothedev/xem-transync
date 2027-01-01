@@ -1,4 +1,4 @@
-import type { Guild, Message } from 'discord.js';
+import { ComponentType, type Guild, type Message } from 'discord.js';
 import {
   getCopyBySourceAndTarget,
   getCopyByTargetMessage,
@@ -85,7 +85,16 @@ export function rememberCopy(copy: Copy): void {
   evictCopies();
 }
 
-/** Forgets every cached copy lookup; tests use it for isolation. */
+/** Drops cached lookups for a copy row that was deleted from the database. */
+export function forgetCopy(copy: Copy): void {
+  const target = targetKey(copy.target_message_id);
+  if (copyCache.get(target)?.id === copy.id) copyCache.delete(target);
+
+  const key = sourceKey(copy.source_message_id, copy.target_channel_id);
+  if (copyCache.get(key)?.id === copy.id) copyCache.delete(key);
+}
+
+/** Forgets every cached copy lookup (tests and bulk copy cleanup). */
 export function clearReplyCache(): void {
   copyCache.clear();
 }
@@ -131,13 +140,30 @@ function snippetLookups(guild: Guild): SnippetLookups {
   };
 }
 
+/** Copies with attachments/stickers store their text in Components V2 text displays. */
+function messageText(message: Message): string {
+  if (message.content !== '') return message.content;
+
+  const parts: string[] = [];
+  for (const component of message.components ?? []) {
+    if (
+      component.type === ComponentType.TextDisplay &&
+      typeof component.content === 'string' &&
+      component.content !== ''
+    ) {
+      parts.push(component.content);
+    }
+  }
+  return parts.join('\n');
+}
+
 /**
  * Resolves a message's content to a non-empty quote label. Attachment- and
  * sticker-only messages flatten to `''`, which would otherwise render an empty
  * Markdown link label.
  */
 export async function snippetForMessage(message: Message, guild: Guild): Promise<string> {
-  const snippet = await resolveSnippet(message.content, snippetLookups(guild));
+  const snippet = await resolveSnippet(messageText(message), snippetLookups(guild));
   if (snippet !== '') return snippet;
 
   if (message.attachments.size > 0) return ATTACHMENT_QUOTE_LABEL;

@@ -1,5 +1,7 @@
 import {
+  ComponentType,
   MessageFlags,
+  Routes,
   WebhookClient,
   type Guild,
   type NewsChannel,
@@ -119,7 +121,10 @@ async function openWebhook(guild: Guild, channelId: string): Promise<WebhookClie
  */
 export function ensureWebhook(guild: Guild, channelId: string): Promise<WebhookClient> {
   const cached = webhookCache.get(channelId);
-  if (cached) return Promise.resolve(cached.client);
+  if (cached) {
+    cached.guild ??= guild;
+    return Promise.resolve(cached.client);
+  }
 
   const pending = webhookInFlight.get(channelId);
   if (pending) return pending;
@@ -142,6 +147,7 @@ async function withWebhookRetry<T>(
   guild?: Guild,
 ): Promise<T> {
   const entry = storedEntry(channelId);
+  if (entry.guild === undefined && guild !== undefined) entry.guild = guild;
   try {
     return await action(entry.client);
   } catch (error) {
@@ -204,16 +210,52 @@ export async function editCopy(
 ): Promise<void> {
   await withWebhookRetry(
     channelId,
-    (client) =>
-      client.editMessage(
-        targetMessageId,
-        typeof chunk === 'string'
-          ? { content: chunk }
-          : {
-              components: chunk.components,
-              flags: MessageFlags.IsComponentsV2,
-            },
-      ),
+    async (client) => {
+      const existing = await client.fetchMessage(targetMessageId);
+      const existingIsComponentsV2 =
+        ((existing.flags ?? 0) & MessageFlags.IsComponentsV2) !== 0;
+
+      if (typeof chunk === 'string') {
+        if (existingIsComponentsV2) {
+          await client.editMessage(targetMessageId, {
+            components: [{ type: ComponentType.TextDisplay, content: chunk }],
+            flags: MessageFlags.IsComponentsV2,
+            allowedMentions: { parse: ['users'] },
+          });
+          return;
+        }
+        await client.editMessage(targetMessageId, {
+          content: chunk,
+          allowedMentions: { parse: ['users'] },
+        });
+        return;
+      }
+
+      if (existingIsComponentsV2) {
+        await client.editMessage(targetMessageId, {
+          components: chunk.components,
+          flags: MessageFlags.IsComponentsV2,
+          allowedMentions: { parse: ['users'] },
+        });
+        return;
+      }
+
+      // Once set, the IS_COMPONENTS_V2 flag cannot be removed. Converting an
+      // ordinary message requires clearing its content/embeds in the same edit.
+      await client.rest.patch(
+        Routes.webhookMessage(client.id, client.token, targetMessageId),
+        {
+          body: {
+            content: null,
+            embeds: [],
+            components: chunk.components,
+            flags: MessageFlags.IsComponentsV2,
+            allowed_mentions: { parse: ['users'] },
+          },
+          auth: false,
+        },
+      );
+    },
     guild,
   );
 }

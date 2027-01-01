@@ -1,6 +1,7 @@
 import {
   Events,
   MessageType,
+  StickerFormatType,
   type Client,
   type Guild,
   type Message,
@@ -117,7 +118,7 @@ function makeMessage(options: {
   channel?: FakeChannel;
   authorId?: string;
   attachments?: Array<{ id: string; url: string; contentType?: string | null }>;
-  stickers?: Array<{ id: string; name: string; format: number; type: number }>;
+  stickers?: Array<{ id: string; name: string; format: number }>;
   referenceId?: string | null;
   old?: Message;
 }): Message {
@@ -391,6 +392,50 @@ describe('handleMessageCreate', () => {
     const chunk = wh.send.mock.calls[0]![1][0]!;
     expect(chunk).toContain('https://discord.com/channels/guild-1/chan-fr/root-fr');
     expect(chunk).toContain('<@root-author>');
+  });
+
+  it('keeps standard APNG stickers and skips Lottie stickers', async () => {
+    setupGroup([TARGET]);
+    const guild = makeGuild();
+    const { provider } = fakeProvider();
+    const message = makeMessage({
+      id: 'message-stickers',
+      guild,
+      content: 'hello',
+      stickers: [
+        {
+          id: 'standard-sticker',
+          name: 'Wave',
+          format: StickerFormatType.APNG,
+        },
+        {
+          id: 'lottie-sticker',
+          name: 'Dance',
+          format: StickerFormatType.Lottie,
+        },
+      ],
+    });
+
+    await handleMessageCreate(message, provider);
+
+    expect(wh.send.mock.calls[0]![1]).toEqual([
+      {
+        components: [
+          { type: 10, content: 'hello' },
+          {
+            type: 12,
+            items: [
+              {
+                media: {
+                  url: 'https://cdn.discordapp.com/stickers/standard-sticker.png',
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(getCopiesBySourceMessage('message-stickers')).toHaveLength(1);
   });
 
   it('links a plain reply quote to the referenced message itself', async () => {
